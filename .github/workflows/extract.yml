@@ -34,16 +34,22 @@ jobs:
           SRC="$(dirname "$PS")"
           echo "جذر المشروع داخل الـ ZIP: $SRC"
 
-          cp -a "$SRC"/. .
+          # لا نلمس .github/workflows إطلاقًا (GitHub يرفض أي push يمسّه)
+          ( cd "$SRC" && tar -cf - --exclude='.github/workflows' . ) | tar -xf -
+
+          # ملفات الـ workflow من الـ ZIP تُوضع في مجلد محايد لنقلها يدويًا
+          rm -rf _ci_workflows && mkdir -p _ci_workflows
+          cp "$SRC"/.github/workflows/*.yml _ci_workflows/ 2>/dev/null || true
 
           rm -f "$ZIP_FILE"
-          rm -f .github/workflows/extract.yml
 
-          echo "--- محتويات جذر المستودع بعد الفك:"
+          echo "--- محتويات الجذر بعد الفك:"
           ls -A
-          for d in Assets ProjectSettings .github Packages Tools Documentation; do
+          for d in Assets ProjectSettings Packages Tools Documentation; do
             [ -e "$d" ] && echo "✓ $d" || { echo "::error::missing $d"; exit 1; }
           done
+          echo "--- ملفات workflow الجاهزة للنقل:"
+          ls -A _ci_workflows
 
       - name: Commit extracted files
         run: |
@@ -51,6 +57,10 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
+          if git diff --cached --quiet; then
+            echo "::notice::لا تغييرات — ربما فُك الضغط مسبقًا"
+            exit 0
+          fi
           git commit -m "Extract IRON FRONT 3D project into repository root"
           git push
-          echo "::notice::تم فك الضغط والرفع بنجاح — افتح تبويب Code للتأكد"
+          echo "::notice::تم فك الضغط بنجاح — افتح تبويب Code"
