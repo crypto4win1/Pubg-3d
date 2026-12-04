@@ -47,15 +47,13 @@ namespace IronFront.UI
             y = SliderRow(panel.transform, "Button opacity", 0.3f, 1f, data.buttonOpacity, y,
                 v => { data.buttonOpacity = v; ApplyButtonOpacity(v); SaveSystem.SaveSystem.Save(); });
 
-            var graphics = SliderRow(panel.transform, "Graphics  0 Perf · 1 Balanced · 2 High", 0f, 2f, data.graphicsTier, y,
+            y = SliderRow(panel.transform, "Graphics  0 Perf · 1 Balanced · 2 High", 0f, 2f, data.graphicsTier, y,
                 v =>
                 {
                     data.graphicsTier = Mathf.RoundToInt(v);
                     QualityManager.Instance?.Apply((QualityManager.Tier)data.graphicsTier);
                     SaveSystem.SaveSystem.Save();
-                });
-            graphics.wholeNumbers = true;
-            y -= 40f;
+                }, wholeNumbers: true);
 
             var close = UIFactory.Button(panel.transform, "Close", "CLOSE", new Vector2(0.5f, 0f),
                 new Vector2(0f, 40f), new Vector2(260f, 66f), UITheme.Accent, 28);
@@ -66,12 +64,13 @@ namespace IronFront.UI
         }
 
         float SliderRow(Transform parent, string label, float min, float max, float value, float y,
-                        UnityEngine.Events.UnityAction<float> onChange)
+                        UnityEngine.Events.UnityAction<float> onChange, bool wholeNumbers = false)
         {
             var text = UIFactory.Label(parent, "L_" + label, label, 26, UITheme.Text, TextAnchor.MiddleLeft);
             UIFactory.Anchor(text.rectTransform, new Vector2(0.5f, 1f), new Vector2(-250f, y), new Vector2(420f, 40f));
             var slider = UIFactory.Slider(parent, "S_" + label, min, max, value,
                 new Vector2(0.5f, 1f), new Vector2(220f, y), new Vector2(420f, 44f));
+            slider.wholeNumbers = wholeNumbers;
             slider.onValueChanged.AddListener(onChange);
             return y - 88f;
         }
