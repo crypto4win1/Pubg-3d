@@ -39,7 +39,7 @@ namespace IronFront.Player
                 var agent = GetComponent<UnityEngine.AI.NavMeshAgent>();
                 if (agent != null && agent.enabled) speed = agent.velocity.magnitude;
                 var bot = GetComponent<AI.BotController>();
-                aiming = bot != null && bot.State == AI.BotState.Engaging;
+                aiming = bot != null && bot.State == AI.BotController.BotState.Engaging;
             }
 
             _phase += Time.deltaTime * (2f + speed * 1.6f);
