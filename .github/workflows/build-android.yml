@@ -85,6 +85,7 @@ jobs:
       - name: Build APK
         uses: game-ci/unity-builder@v6
         with:
+        cliVersion: v0.1.77
           targetPlatform: Android
           buildMethod: IronFront.Editor.BuildAndroid.Build
           manualExit: true
