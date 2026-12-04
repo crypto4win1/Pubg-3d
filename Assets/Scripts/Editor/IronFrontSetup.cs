@@ -122,7 +122,10 @@ namespace IronFront.Editor
             PlayerSettings.Android.targetSdkVersion = AndroidSdkVersions.AndroidApiLevelAuto;
             PlayerSettings.Android.forceInternetPermission = false;
             PlayerSettings.Android.forceSDCardPermission = false;
-            PlayerSettings.Android.targetDevices = AndroidTargetDevices.PhonesAndTablets; // skip Oculus manifests
+            // PlayerSettings.Android.targetDevices was removed in Unity 6:
+            // AndroidTargetDevices is deprecated (ChromeOS dropped) and never
+            // had a PhonesAndTablets value. Nothing to set here - the manifest
+            // only lists phone/tablet features by default.
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
             PlayerSettings.allowedAutorotateToLandscapeRight = true;
@@ -131,6 +134,18 @@ namespace IronFront.Editor
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.gpuSkinning = false; // no skinned meshes in this build
             PlayerSettings.stripEngineCode = true;
+
+            // Release build defaults. Without these Unity ships a debug APK with
+            // a dev keystore, which is fine for sideloading but slow on device.
+            PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.Android,
+                ManagedStrippingLevel.Low);
+            PlayerSettings.Android.useCustomKeystore = false;
+            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.bundleVersion = "1.0.0";
+            PlayerSettings.Android.minifyRelease = true;
+            PlayerSettings.Android.minifyDebug = false;
+            PlayerSettings.Android.targetSdkVersion =
+                AndroidSdkVersions.AndroidApiLevelAuto;
         }
 
         // ---------------------------------------------------------- scenes
