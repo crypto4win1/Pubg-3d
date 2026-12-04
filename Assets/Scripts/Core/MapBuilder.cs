@@ -339,7 +339,12 @@ namespace IronFront.Core
                 settings.agentHeight = 2f;
                 settings.agentSlope = 45f;
                 settings.agentClimb = 0.4f;
-                settings.cellSize = 0.5f;
+                // NavMeshBuildSettings has no cellSize: the equivalent is
+                // voxelSize (world units), and it only takes effect when
+                // overrideVoxelSize is set. Same for tileSize.
+                settings.overrideVoxelSize = true;
+                settings.voxelSize = 0.25f;
+                settings.overrideTileSize = true;
                 settings.tileSize = 256;
 
                 NavMeshData data = NavMeshBuilder.BuildNavMeshData(settings, sources, bounds, Vector3.zero, Quaternion.identity);
