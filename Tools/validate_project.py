@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""
+IRON FRONT 3D — structural validator (no Unity required).
+
+Checks the things that silently break Unity projects when files are written
+outside the editor: missing .meta files, duplicate GUIDs, scene script GUIDs
+that do not resolve, C# file/class mismatches, missing namespaces, Android
+build settings, and required documentation.
+
+Run:  python3 Tools/validate_project.py
+Exit code 0 = all checks passed, 1 = failures.
+"""
+import os
+import re
+import sys
+import glob
+import json
+from collections import Counter, defaultdict
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ERRORS = []
+WARNINGS = []
+OK = []
+
+def err(msg):  ERRORS.append(msg)
+def warn(msg): WARNINGS.append(msg)
+def ok(msg):   OK.append(msg)
+
+def path(*p): return os.path.join(ROOT, *p)
+
+def read(p):
+    with open(p, encoding='utf-8', errors='replace') as f:
+        return f.read()
+
+# ---------------------------------------------------------------- 1. versions
+def check_versions():
+    p = path('ProjectSettings', 'ProjectVersion.txt')
+    if not os.path.isfile(p):
+        err('ProjectSettings/ProjectVersion.txt missing')
+        return
+    text = read(p)
+    m = re.search(r'm_EditorVersion: (\S+)', text)
+    if not m:
+        err('ProjectVersion.txt has no m_EditorVersion')
+    elif not m.group(1).startswith('6000.'):
+        warn(f'Unity version is {m.group(1)} (project targets 6000.0.23f1)')
+    else:
+        ok(f'Unity {m.group(1)}')
+
+    mp = path('Packages', 'manifest.json')
+    if not os.path.isfile(mp):
+        err('Packages/manifest.json missing')
+        return
+    try:
+        manifest = json.loads(read(mp))
+    except Exception as e:
+        err(f'manifest.json is not valid JSON: {e}')
+        return
+    deps = manifest.get('dependencies', {})
+    for pkg, minimum in [
+        ('com.unity.render-pipelines.universal', '17'),
+        ('com.unity.inputsystem', '1.'),
+        ('com.unity.test-framework', '1.'),
+    ]:
+        if pkg not in deps:
+            err(f'manifest.json missing package {pkg}')
+        elif not str(deps[pkg]).startswith(minimum):
+            warn(f'{pkg} = {deps[pkg]} (expected {minimum}*)')
+        else:
+            ok(f'{pkg} {deps[pkg]}')
+
+# ------------------------------------------------------------------ 2. metas
+def check_metas():
+    """Scan each .meta exactly once; build guid -> owning asset path."""
+    missing = []
+    duplicate = defaultdict(list)
+    guids = {}
+    for root, dirs, files in os.walk(path('Assets')):
+        rel_root = os.path.relpath(root, ROOT)
+        for d in dirs:
+            if not os.path.isfile(os.path.join(root, d + '.meta')):
+                missing.append(os.path.join(rel_root, d) + '/')
+        for f in files:
+            if f.endswith('.meta'):
+                continue
+            if not os.path.isfile(os.path.join(root, f + '.meta')):
+                missing.append(os.path.join(rel_root, f))
+        for f in files:
+            if not f.endswith('.meta'):
+                continue
+            mp = os.path.join(root, f)
+            m = re.search(r'guid: ([0-9a-f]{32})', read(mp))
+            if not m:
+                err(f'{os.path.relpath(mp, ROOT)} has no guid')
+                continue
+            g = m.group(1)
+            # The owner is the .meta path minus the suffix (dir keeps its name).
+            owner = os.path.relpath(mp[:-5], ROOT)
+            guids.setdefault(g, []).append(owner)
+
+    if missing:
+        for item in missing[:20]:
+            err(f'missing .meta: {item}')
+        if len(missing) > 20:
+            err(f'...and {len(missing) - 20} more missing .meta files')
+    else:
+        ok('every asset and folder has a .meta')
+
+    for g, owners in guids.items():
+        if len(owners) > 1:
+            duplicate[g] = owners
+    if duplicate:
+        for g, owners in list(duplicate.items())[:10]:
+            err(f'duplicate GUID {g}: {owners}')
+    else:
+        ok(f'{len(guids)} unique asset GUIDs')
+    return guids
+
+# ---------------------------------------------------------------- 3. scenes
+def check_scenes(guids):
+    required = ['Bootstrap', 'MainMenu', 'Game']
+    scene_guids = {}
+    for name in required:
+        sp = path('Assets', 'Scenes', name + '.unity')
+        if not os.path.isfile(sp):
+            err(f'missing scene Assets/Scenes/{name}.unity')
+            continue
+        text = read(sp)
+        if not text.startswith('%YAML 1.1'):
+            err(f'{name}.unity does not start with a YAML header')
+        meta = sp + '.meta'
+        if os.path.isfile(meta):
+            m = re.search(r'guid: ([0-9a-f]{32})', read(meta))
+            if m:
+                scene_guids[name] = m.group(1)
+        scripts = re.findall(r'm_Script: \{fileID: 11500000, guid: ([0-9a-f]{32})', text)
+        if not scripts:
+            err(f'{name}.unity has no MonoBehaviour script reference')
+        for g in scripts:
+            if g not in guids:
+                err(f'{name}.unity references unknown script GUID {g}')
+            else:
+                ok(f'{name}.unity -> {guids[g][0]}')
+        # every YAML document id must be unique inside the scene
+        ids = re.findall(r'^--- !u!\d+ &(\d+)', text, re.M)
+        if len(ids) != len(set(ids)):
+            err(f'{name}.unity has duplicate fileIDs')
+
+    build = path('ProjectSettings', 'EditorBuildSettings.asset')
+    if os.path.isfile(build):
+        btext = read(build)
+        for name in required:
+            if f'Assets/Scenes/{name}.unity' not in btext:
+                err(f'EditorBuildSettings.asset does not list {name}.unity')
+        for name, g in scene_guids.items():
+            if g not in btext:
+                warn(f'EditorBuildSettings.asset GUID mismatch for {name}.unity')
+        ok('EditorBuildSettings lists Bootstrap, MainMenu, Game')
+    else:
+        err('ProjectSettings/EditorBuildSettings.asset missing')
+    return scene_guids
+
+# ------------------------------------------------------------------- 4. C#
+TYPE_RE = re.compile(
+    r'^\s*(?:public|internal|private|protected|sealed|abstract|static|partial|\s)*'
+    r'(class|struct|interface|enum)\s+([A-Za-z_][A-Za-z0-9_]*)', re.M)
+
+def check_csharp():
+    files = sorted(glob.glob(path('Assets', '**', '*.cs'), recursive=True))
+    if not files:
+        err('no C# files found')
+        return
+    total_lines = 0
+    ns_issues = 0
+    for f in files:
+        rel = os.path.relpath(f, ROOT)
+        text = read(f)
+        total_lines += text.count('\n')
+        if text.lstrip().startswith('BB\xef\xbb\xbf') or text.startswith('\ufeff'):
+            warn(f'{rel} has a UTF-8 BOM')
+
+        # braces / parens balance (string-aware, rough but effective)
+        stripped = re.sub(r'//[^\n]*', '', text)
+        stripped = re.sub(r'/\*.*?\*/', '', stripped, flags=re.S)
+        stripped = re.sub(r'@?"(?:[^"\\]|\\.)*"', '""', stripped)
+        stripped = re.sub(r"'(?:[^'\\]|\\.)'", "''", stripped)
+        for open_c, close_c, label in [('{', '}', 'braces'), ('(', ')', 'parens'), ('[', ']', 'brackets')]:
+            if stripped.count(open_c) != stripped.count(close_c):
+                err(f'{rel}: unbalanced {label} '
+                    f'({stripped.count(open_c)} vs {stripped.count(close_c)})')
+
+        types = TYPE_RE.findall(text)
+        public_types = [t for kind, t in types if kind in ('class', 'struct', 'interface', 'enum')]
+        base = os.path.splitext(os.path.basename(f))[0]
+        is_component = re.search(r'class\s+\w+\s*:\s*[^{\n]*(MonoBehaviour|ScriptableObject)', text)
+        if is_component and base not in public_types:
+            # Unity requires the file name to match the class for components
+            # that get serialised; warn if the main component name is absent.
+            if not any(t.lower() == base.lower() for t in public_types):
+                warn(f'{rel}: file name does not match its component type '
+                     f'(found: {", ".join(public_types[:4]) or "none"})')
+
+        # namespace hygiene for well-known symbols
+        code = re.sub(r'//[^\n]*', '', text)
+        code = re.sub(r'/\*.*?\*/', '', code, flags=re.S)
+        checks = [
+            ('UnityEngine', r'(?<![\w.])(GameObject|MonoBehaviour|Vector3|Quaternion|Debug|Mathf|Camera|Light)\b'),
+            ('UnityEngine.UI', r'(?<![\w.])(Button|Slider|ScrollRect|GridLayoutGroup|VerticalLayoutGroup|LayoutElement|CanvasScaler|GraphicRaycaster)\s*[a-zA-Z_<(]'),
+            ('UnityEngine.AI', r'(?<![\w.])(NavMeshAgent|NavMeshBuilder)\b'),
+            ('UnityEngine.InputSystem', r'(?<![\w.])InputAction\b'),
+            ('UnityEngine.SceneManagement', r'(?<![\w.])SceneManager\b'),
+            ('UnityEditor.SceneManagement', r'(?<![\w.])EditorSceneManager\b'),
+        ]
+        for ns, pattern in checks:
+            if re.search(pattern, code) and f'using {ns};' not in text:
+                warn(f'{rel}: uses {ns} symbols without "using {ns};"')
+                ns_issues += 1
+
+    ok(f'{len(files)} C# files, {total_lines} lines, {ns_issues} namespace warnings')
+
+
+def check_name_shadowing():
+    """
+    A class whose name equals the last namespace segment (class Inventory in
+    namespace IronFront.Inventory, etc.) is legal C#, but inside any
+    `namespace IronFront.*` a bare `Inventory` binds to the NAMESPACE, not
+    the class. These bugs only surface at Unity compile time, so catch them
+    statically:
+
+      * `using IronFront.Inventory;` + `AddComponent<Inventory>` / `Inventory.Static...`
+      * bare `SaveSystem.Load()` (resolves to namespace -> CS0118/CS0234)
+    """
+    segs = ('Inventory', 'SafeZone', 'SaveSystem')
+    files = sorted(glob.glob(path('Assets', '**', '*.cs'), recursive=True))
+    hits = 0
+    for f in files:
+        rel = os.path.relpath(f, ROOT)
+        text = read(f)
+        code = re.sub(r'//[^\n]*', '', text)
+        code = re.sub(r'/\*.*?\*/', '', code, flags=re.S)
+        if not re.search(r'namespace\s+IronFront', code):
+            continue
+        if not any(re.search(rf'\busing\s+IronFront\.{s}\s*;', text) for s in segs):
+            continue
+        for seg in segs:
+            for m in re.finditer(rf'(?<![\w.]){seg}(?![\w])', code):
+                line = code[:m.start()].count('\n') + 1
+                # legal: `Inventory.Inventory`, `using`, `namespace`, comments
+                tail = code[m.end():m.end() + 12].lstrip()
+                if tail.startswith('.'):
+                    # `Seg.Seg` fully-qualified is fine; `Seg.Something` is not
+                    after = re.match(rf'\.(\w+)', tail)
+                    if after and after.group(1) != seg:
+                        err(f'{rel}:{line}: bare `{seg}.{after.group(1)}` binds '
+                            f'to the namespace — write `{seg}.{seg}.{after.group(1)}`')
+                        hits += 1
+                else:
+                    err(f'{rel}:{line}: bare `{seg}` binds to the namespace — '
+                        f'qualify it as `{seg}.{seg}`')
+                    hits += 1
+    ok(f'namespace/type shadowing: 0 unsafe uses' if hits == 0 else f'namespace/type shadowing: {hits} unsafe uses')
+
+
+
+def check_cross_namespace_types():
+    """
+    Static stand-in for the C# compiler: a type defined in IronFront.X used
+    from IronFront.Y needs `using IronFront.X;` — UNLESS the usage is already
+    qualified (`X.Type`, or another root like `Combat.WeaponData`, which
+    resolves relative to `namespace IronFront.*`). Only syntactic type
+    positions are checked (generics, new, inheritance, typeof, is/as, arrays,
+    declarations) so properties sharing a type name don't false-positive.
+    """
+    files = sorted(glob.glob(path('Assets', '**', '*.cs'), recursive=True))
+    type_ns = {}
+    for f in files:
+        text = read(f)
+        code = re.sub(r'//[^\n]*', '', text)
+        code = re.sub(r'/\*.*?\*/', '', code, flags=re.S)
+        m = re.search(r'namespace\s+([\w.]+)', code)
+        if not m:
+            continue
+        for t in re.findall(r'\b(?:class|struct|interface|enum)\s+(\w+)', code):
+            type_ns.setdefault(t, set()).add(m.group(1))
+
+    bad = 0
+    for f in files:
+        rel = os.path.relpath(f, ROOT)
+        text = read(f)
+        code = re.sub(r'//[^\n]*', '', text)
+        code = re.sub(r'/\*.*?\*/', '', code, flags=re.S)
+        code = re.sub(r'@?"(?:[^"\\]|\\.)*"', '""', code)
+        code = re.sub(r"'(?:[^'\\]|\\.)'", "''", code)
+        m = re.search(r'namespace\s+([\w.]+)', code)
+        if not m:
+            continue
+        myns = m.group(1)
+        usings = set(re.findall(r'using\s+([\w.]+)\s*;', code))
+        body = code[m.end():]
+        # types declared in this file always resolve
+        local = set(re.findall(r'\b(?:class|struct|interface|enum)\s+(\w+)', body))
+
+        def unqualified_positions(t):
+            pats = [
+                rf'(?<![\w.]){t}\s*<',          # generic type: Pool<T>
+                rf'(?<![\w.])<\s*{t}\s*[,>]',
+                rf'(?<![\w.])new\s+{t}\s*[({{]',
+                rf'\bclass\s+\w+\s*:\s*{t}\b',
+                rf'\b(?:typeof|default)\s*\(\s*{t}\s*\)',
+                rf'(?<![\w.])(?:is|as)\s+{t}\b',
+                rf'(?<![\w.]){t}\s*\[\s*\]',
+                rf'(?<![\w.]){t}\s+[A-Za-z_]\w*\s*[;=,)]',
+            ]
+            for pat in pats:
+                mm = re.search(pat, body)
+                if mm:
+                    return mm
+            return None
+
+        for t, nss in sorted(type_ns.items()):
+            if t in local:
+                continue
+            for ns in sorted(nss):
+                if ns == myns or ns in usings:
+                    continue
+                mm = unqualified_positions(t)
+                if mm:
+                    bad += 1
+                    err(f'{rel}: type `{t}` from {ns} used without `using {ns};`')
+                    break
+    level = 'OK' if bad == 0 else f'{bad} errors'
+    ok(f'cross-namespace type usage: {level}')
+
+# -------------------------------------------------------- 5. Unity settings
+def check_settings():
+    ps = path('ProjectSettings', 'ProjectSettings.asset')
+    if not os.path.isfile(ps):
+        err('ProjectSettings.asset missing')
+    else:
+        t = read(ps)
+        if 'scriptingBackend:\n    Android: 1' not in t and 'Android: 1' not in t:
+            err('Android scripting backend is not IL2CPP')
+        else:
+            ok('Android scripting backend = IL2CPP')
+        m = re.search(r'AndroidTargetArchitectures: (\d+)', t)
+        if not m or not (int(m.group(1)) & 2):
+            err('AndroidTargetArchitectures does not include ARM64')
+        else:
+            ok('Android target architecture includes ARM64')
+        m = re.search(r'activeInputHandler: (\d+)', t)
+        if not m or int(m.group(1)) not in (1, 2):
+            err('activeInputHandler is not set to the new Input System (1 or 2)')
+        elif int(m.group(1)) != 2:
+            err('activeInputHandler must be 2 (Both): the game reads legacy '
+                'Input.touches for the joystick and the new Input System for actions')
+        else:
+            ok('Active input handling = Both (touch + Input System)')
+        if 'com.ironfront.br3d' not in t:
+            warn('applicationIdentifier com.ironfront.br3d not found')
+
+    qs = path('ProjectSettings', 'QualitySettings.asset')
+    if os.path.isfile(qs):
+        t = read(qs)
+        for tier in ('Performance', 'Balanced', 'High'):
+            if tier not in t:
+                warn(f'QualitySettings missing tier "{tier}"')
+        ok('Quality tiers: Performance / Balanced / High')
+    else:
+        err('QualitySettings.asset missing')
+
+    gs = path('ProjectSettings', 'GraphicsSettings.asset')
+    if os.path.isfile(gs):
+        t = read(gs)
+        if 'm_CustomRenderPipeline: {fileID: 0}' in t and not os.path.isfile(path('Assets', 'Settings', 'IronFrontURP.asset')):
+            warn('URP asset not created yet — open the project once and run '
+                 'IRON FRONT > Setup Project (the CI build calls it automatically)')
+        ok('GraphicsSettings present')
+
+# -------------------------------------------------------------- 6. contents
+def check_content():
+    required_docs = ['README.md', 'Documentation/ARCHITECTURE.md', 'Documentation/BUILD_GUIDE.md',
+                     'Documentation/ASSET_LICENSES.md', 'Documentation/TEST_REPORT.md',
+                     'Documentation/PERFORMANCE.md', 'Documentation/REPORT.md',
+                     'Prototype/index.html']
+    for d in required_docs:
+        if not os.path.isfile(path(*d.split('/'))):
+            warn(f'missing document: {d}')
+        else:
+            ok(f'doc {d}')
+
+    for wf in ['build-android.yml', 'validate.yml', 'test.yml']:
+        if not os.path.isfile(path('.github', 'workflows', wf)):
+            err(f'missing workflow .github/workflows/{wf}')
+        else:
+            ok(f'workflow {wf}')
+
+    # CI contract checks: the workflow and the C# build method must agree,
+    # otherwise every Actions run fails at the very end of a 60+ minute build.
+    build_wf = read(path('.github', 'workflows', 'build-android.yml'))
+    if 'IronFront.Editor.BuildAndroid.Build' not in build_wf:
+        err('build-android.yml does not call IronFront.Editor.BuildAndroid.Build')
+    else:
+        ok('CI calls the project build method')
+    if not re.search(r'^\s*manualExit:\s*true\s*$', build_wf, re.M):
+        if 'EditorApplication.Exit' in read(path('Assets', 'Scripts', 'Editor', 'BuildAndroid.cs')):
+            err('build method exits by itself but the workflow does not set manualExit '
+                '(Unity would exit before the APK is produced/validated)')
+        else:
+            ok('workflow/build method exit convention')
+    else:
+        ok('workflow sets manualExit')
+    if re.search(r'^\s*UNITY_LICENSE:', build_wf, re.M):
+        warn('build-android.yml passes UNITY_LICENSE; on Unity Personal a stale/empty '
+             '.ulf secret breaks activation (email+password is the supported path)')
+    if 'Build succeeded!' not in read(path('Assets', 'Scripts', 'Editor', 'BuildAndroid.cs')):
+        err('build method must print "Build succeeded!" — game-ci fails the job otherwise')
+    else:
+        ok('build method prints the game-ci success marker')
+
+    apks = glob.glob(path('Build', '**', '*.apk'), recursive=True)
+    if apks:
+        warn(f'APK present in Build/: {[os.path.relpath(a, ROOT) for a in apks]} '
+             '(APKs must not be committed - .gitignore should exclude them)')
+    gi = path('.gitignore')
+    if os.path.isfile(gi) and '*.apk' not in read(gi):
+        err('.gitignore does not exclude *.apk')
+
+    # no secrets committed
+    pattern = re.compile(r'(ghp_[A-Za-z0-9]{20,}|github_pat_|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY)')
+    for f in glob.glob(path('**', '*'), recursive=True):
+        if not os.path.isfile(f) or os.path.getsize(f) > 2_000_000:
+            continue
+        rel = os.path.relpath(f, ROOT)
+        if any(x in rel for x in ('.git/', 'node_modules')) or rel.endswith('validate_project.py'):
+            continue
+        try:
+            if pattern.search(read(f)):
+                err(f'possible secret in {rel}')
+        except Exception:
+            pass
+    ok('no secret patterns found')
+
+    tests = glob.glob(path('Assets', 'Tests', '**', '*.cs'), recursive=True)
+    if len(tests) < 4:
+        err(f'expected at least 4 test files, found {len(tests)}')
+    else:
+        ok(f'{len(tests)} test files')
+
+    scripts = glob.glob(path('Assets', 'Scripts', '**', '*.cs'), recursive=True)
+    groups = sorted({os.path.relpath(os.path.dirname(s), path('Assets', 'Scripts')).split(os.sep)[0] for s in scripts})
+    ok(f'{len(scripts)} gameplay scripts in {len(groups)} modules: {", ".join(groups)}')
+
+# ------------------------------------------------------------------- main
+def main():
+    print("=" * 66)
+    print(" IRON FRONT 3D — project validation")
+    print("=" * 66)
+    guids = check_metas()
+    check_versions()
+    check_scenes(guids)
+    check_csharp()
+    check_name_shadowing()
+    check_cross_namespace_types()
+    check_settings()
+    check_content()
+
+    print(f"\nPASSED  ({len(OK)})")
+    for m in OK:
+        print("  \u2713 " + m)
+    if WARNINGS:
+        print(f"\nWARNINGS ({len(WARNINGS)})")
+        for m in WARNINGS:
+            print("  ! " + m)
+    if ERRORS:
+        print(f"\nERRORS ({len(ERRORS)})")
+        for m in ERRORS:
+            print("  \u2717 " + m)
+        print("\nVALIDATION FAILED")
+        return 1
+    print("\nVALIDATION PASSED" + (" with warnings" if WARNINGS else ""))
+    return 0
+
+if __name__ == '__main__':
+    sys.exit(main())
