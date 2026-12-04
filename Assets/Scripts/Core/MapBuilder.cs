@@ -315,14 +315,26 @@ namespace IronFront.Core
             try
             {
                 var bounds = new Bounds(Vector3.zero, new Vector3(mapSize.x, 60f, mapSize.y));
+                // Mark every collider under this transform as walkable.
+                // NavMeshBuildMarkup has no useGeometry/Navigable members in
+                // Unity 6 - area 0 (Not Walkable is 1) + applyToChildren is
+                // the supported way to include a whole hierarchy.
                 var markups = new List<NavMeshBuildMarkup>
                 {
-                    new NavMeshBuildMarkup { root = transform, useGeometry = NavMeshBuildMarkup.Navigable, generateLinks = false }
+                    new NavMeshBuildMarkup
+                    {
+                        root = transform,
+                        ignoreFromBuild = false,
+                        applyToChildren = true,
+                        overrideArea = false,
+                    }
                 };
                 var sources = new List<NavMeshBuildSource>();
                 NavMeshBuilder.CollectSources(transform, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, markups, sources);
 
-                var settings = NavMeshBuildSettings.defaultSettings;
+                // NavMeshBuildSettings.defaultSettings does not exist; the
+                // settings for agent type 0 are the project defaults.
+                var settings = NavMesh.GetSettingsByID(0);
                 settings.agentRadius = 0.5f;
                 settings.agentHeight = 2f;
                 settings.agentSlope = 45f;
