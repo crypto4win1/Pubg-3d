@@ -85,7 +85,10 @@ jobs:
       - name: Build APK
         uses: game-ci/unity-builder@v6
         with:
-        cliVersion: v0.1.77
+          # تثبيت إصدار الـ CLI بدل "latest": حلّ "latest" يطلب GitHub API
+          # أحيانًا فيرد 403 (حد المعدل المشترك بين خوادم GitHub) فيموت البناء
+          # قبل أن يبدأ. التثبيت يتخطى طلب الـ API بالكامل.
+          cliVersion: v0.1.77
           targetPlatform: Android
           buildMethod: IronFront.Editor.BuildAndroid.Build
           manualExit: true
