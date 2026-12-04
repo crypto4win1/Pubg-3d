@@ -22,19 +22,16 @@ namespace IronFront.Core
         float _timer;
         int _downgrades;
 
+        // Real panel resolution, captured before Performance tier halves the
+        // render target. Screen.width would already report the halved value.
+        Vector2Int _native;
+
         void Awake()
         {
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
             DontDestroyOnLoad(gameObject);
-        }
 
-        Vector2Int _native;
-
-        void Awake()
-        {
-            // Screen.width is already the render resolution, so capture the
-            // device resolution once before any downscale is applied.
             _native = new Vector2Int(Display.main.systemWidth, Display.main.systemHeight);
         }
 
