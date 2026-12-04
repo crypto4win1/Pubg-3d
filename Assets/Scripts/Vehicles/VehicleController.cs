@@ -116,21 +116,21 @@ namespace IronFront.Vehicles
                 if (touch.sqrMagnitude > 0.01f) { _throttle = touch.y; _steer = touch.x; }
             }
 
-            float speedFactor = Mathf.Clamp01(_body.velocity.magnitude / maxSpeed);
+            float speedFactor = Mathf.Clamp01(_body.linearVelocity.magnitude / maxSpeed);
             transform.Rotate(Vector3.up, _steer * turnRate * (1f - speedFactor * 0.5f) * Time.fixedDeltaTime * Mathf.Sign(_throttle >= 0 ? 1f : -1f));
 
             Vector3 forward = transform.forward;
             if (_brake)
             {
-                _body.velocity = Vector3.Lerp(_body.velocity, Vector3.zero, Time.fixedDeltaTime * brakeForce * 0.2f);
+                _body.linearVelocity = Vector3.Lerp(_body.linearVelocity, Vector3.zero, Time.fixedDeltaTime * brakeForce * 0.2f);
             }
             else
             {
                 float target = _throttle >= 0 ? _throttle * maxSpeed : _throttle * reverseSpeed;
                 Vector3 desired = forward * target;
-                _body.velocity = Vector3.Lerp(_body.velocity, desired, Time.fixedDeltaTime * acceleration * 0.15f);
+                _body.linearVelocity = Vector3.Lerp(_body.linearVelocity, desired, Time.fixedDeltaTime * acceleration * 0.15f);
             }
-            _body.velocity = new Vector3(_body.velocity.x, _body.velocity.y, _body.velocity.z);
+            _body.linearVelocity = new Vector3(_body.linearVelocity.x, _body.linearVelocity.y, _body.linearVelocity.z);
         }
 
         public void TakeDamage(float amount)
