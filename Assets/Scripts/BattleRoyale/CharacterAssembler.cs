@@ -57,6 +57,13 @@ namespace IronFront.BattleRoyale
             cam.nearClipPlane = 0.08f;
             cam.farClipPlane = 1200f;
             cam.depth = 10;
+            // Never let the frame clear to pure black: if the skybox shader is
+            // missing on a stripped mobile build, a sky-coloured clear keeps
+            // the world readable instead of turning the screen black.
+            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.backgroundColor = new Color(0.55f, 0.70f, 0.86f);
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
             camGo.AddComponent<AudioListener>();
             var playerCam = camGo.AddComponent<PlayerCamera>();
             playerCam.target = go.transform;
