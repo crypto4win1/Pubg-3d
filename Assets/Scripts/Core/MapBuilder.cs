@@ -43,14 +43,26 @@ namespace IronFront.Core
             if (RenderSettings.skybox == null)
             {
                 Shader sky = Shader.Find("Skybox/Procedural");
+                if (sky == null) sky = Shader.Find("Skybox");
                 if (sky != null)
                 {
                     var mat = new Material(sky);
-                    mat.SetFloat("_SunSize", 0.04f);
-                    mat.SetFloat("_AtmosphereThickness", 0.9f);
+                    if (mat.HasProperty("_SunSize")) mat.SetFloat("_SunSize", 0.04f);
+                    if (mat.HasProperty("_AtmosphereThickness")) mat.SetFloat("_AtmosphereThickness", 0.9f);
                     RenderSettings.skybox = mat;
+                    DynamicGI.UpdateEnvironment();
                 }
             }
+
+            // Guarantee a lit ambient floor: a black skybox would otherwise make
+            // every unlit-facing surface pitch black under URP.
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.42f, 0.45f, 0.5f);
+            RenderSettings.fog = true;
+            RenderSettings.fogColor = new Color(0.62f, 0.72f, 0.8f);
+            RenderSettings.fogMode = FogMode.Linear;
+            RenderSettings.fogStartDistance = 250f;
+            RenderSettings.fogEndDistance = 900f;
 
             BuildGround();
             BuildRoads();

@@ -38,19 +38,35 @@ namespace IronFront.Core
             }
         }
 
+        /// <summary>
+        /// Resolves the lit shader that MATCHES the active render pipeline.
+        /// This order matters: under URP the built-in "Standard" shader still
+        /// exists, so a null check never falls through to URP Lit — and URP
+        /// silently refuses to draw a Standard material, which renders the
+        /// whole world black while the overlay HUD stays visible. Pick by
+        /// pipeline first, not by availability.
+        /// </summary>
         public static Shader LitShader
         {
             get
             {
                 if (_lit == null)
                 {
-                    // Standard/Built-in remain the safest default (always
-                    // present, LOD-0 only), even when URP is configured; the
-                    // ShaderGraph/URP path is a visual upgrade, not a
-                    // correctness requirement.
-                    _lit = Shader.Find("Standard");
-                    if (_lit == null) _lit = Shader.Find("Universal Render Pipeline/Lit");
+                    if (UseUrp)
+                    {
+                        _lit = Shader.Find("Universal Render Pipeline/Lit");
+                        if (_lit == null) _lit = Shader.Find("Universal Render Pipeline/Simple Lit");
+                    }
+                    else
+                    {
+                        // Built-in render pipeline (no SRP assigned): Standard is
+                        // the correct shader and is always present.
+                        _lit = Shader.Find("Standard");
+                    }
+                    // Last resort so a misconfigured pipeline still draws something.
                     if (_lit == null) _lit = Shader.Find("Sprites/Default");
+                    Debug.Log("[Mats] render pipeline: " + (UseUrp ? "URP" : "Built-in") +
+                              " | lit shader: " + (_lit != null ? _lit.name : "NULL"));
                 }
                 return _lit;
             }
@@ -76,8 +92,8 @@ namespace IronFront.Core
 
         public static Material Unlit(Color color)
         {
-            Shader s = UseUrp ? Shader.Find("Universal Render Pipeline/Unlit") : null;
-            if (s == null) s = Shader.Find("Unlit/Color");
+            Shader s = UseUrp ? Shader.Find("Universal Render Pipeline/Unlit") : Shader.Find("Unlit/Color");
+            if (s == null) s = UseUrp ? Shader.Find("Universal Render Pipeline/Simple Lit") : Shader.Find("Sprites/Default");
             if (s == null) s = LitShader;
             Material m = new Material(s);
             SetColor(m, color);

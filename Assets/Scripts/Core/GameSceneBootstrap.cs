@@ -57,6 +57,12 @@ namespace IronFront.Core
             var match = matchGo.AddComponent<BattleRoyale.MatchManager>();
             match.playFlightIntro = playFlightIntro;
 
+            // --- On-device diagnostics ---------------------------------------
+            // Kept in the build on purpose: the only test device pipeline is
+            // "install the APK and screenshot", so a self-reporting overlay is
+            // how rendering problems get diagnosed without logcat.
+            new GameObject("RuntimeDiagnostics").AddComponent<RuntimeDiagnostics>();
+
             // --- UI (canvas + HUD + touch + panels) --------------------------
             var uiGo = new GameObject("UI");
             uiGo.AddComponent<UIRoot>();
