@@ -1,0 +1,180 @@
+name: Extract zip into repository
+
+# ─────────────────────────────────────────────────────────────────────────────
+# يفكّ ضغط iron-pubg-3d.zip ويرفعه إلى المستودع، جاهزًا لبناء Unity.
+#
+# الاستخدام من الموبايل:
+#   1) Actions → "Extract zip into repository" → Run workflow
+#   2) انتظر ~دقيقة، ثم Actions → "Build Android APK" → Run workflow
+#
+# ماذا يفعل بالضبط:
+#   - يقرأ الحزمة (افتراضيًا iron-pubg-3d.zip من جذر المستودع).
+#   - إن كانت كل الملفات داخل مجلد جذري واحد (iron-pubg-3d/…) ينزل مستوى واحدًا،
+#     لأن Unity يبحث عن Assets/ وProjectSettings/ في جذر المستودع لا داخل مجلد.
+#   - لا يحذف شيئًا من محتوى الحزمة: الملفات الموجودة تُستبدل فقط.
+#   - يستبعد Library/ Temp/ obj/ Logs/ Build/ Builds/ __pycache__/ (ملفات مولّدة).
+#   - يرفض الحزمة التي لا تحتوي ProjectSettings/ProjectVersion.txt بدل إتلاف المستودع.
+#
+# يحتاج GITHUB_TOKEN المدمج (لا سرّ إضافي)، وصلاحية:
+#   Settings → Actions → General → Workflow permissions → Read and write permissions
+# ─────────────────────────────────────────────────────────────────────────────
+
+on:
+  workflow_dispatch:
+    inputs:
+      zip_path:
+        description: 'مسار ملف ZIP داخل المستودع'
+        required: false
+        default: 'iron-pubg-3d.zip'
+      strip_top_folder:
+        description: 'إزالة المجلد الجذري الواحد (Unity يحتاج Assets/ في الجذر)'
+        required: false
+        type: boolean
+        default: true
+      keep_zip:
+        description: 'إبقاء ملف ZIP في المستودع بعد فكّه'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: extract-zip
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    name: Extract + commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      # تُقرأ كمتغيرات بيئة لا كإدخال مباشر في الـ shell: آمنة من أي محرف خاص.
+      ZIP_INPUT: ${{ inputs.zip_path }}
+      STRIP_INPUT: ${{ inputs.strip_top_folder }}
+      KEEP_INPUT: ${{ inputs.keep_zip }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Verify the zip exists
+        run: |
+          set -euo pipefail
+          ZIP_PATH="${ZIP_INPUT:-iron-pubg-3d.zip}"
+          if [ ! -f "$ZIP_PATH" ]; then
+            echo "::error::لم أجد الملف: $ZIP_PATH"
+            echo "::error::تأكد أن الحزمة مرفوعة في جذر المستودع (Add file → Upload files)."
+            echo "--- الملفات الموجودة في الجذر ---"
+            ls -la
+            exit 1
+          fi
+          echo "ZIP_PATH=$ZIP_PATH" >> "$GITHUB_ENV"
+          echo "✓ الحزمة: $ZIP_PATH ($(du -h "$ZIP_PATH" | cut -f1))"
+
+      - name: Inspect the zip before touching the repo
+        run: |
+          set -euo pipefail
+          echo "--- عدد المداخل ---"
+          unzip -l "$ZIP_PATH" | tail -2
+
+          unzip -Z1 "$ZIP_PATH" | cut -d/ -f1 | sort -u > /tmp/tops.txt
+          echo "--- الجذور ---"
+          cat /tmp/tops.txt
+          echo "عدد الجذور: $(wc -l < /tmp/tops.txt)"
+
+          if unzip -Z1 "$ZIP_PATH" | grep -qE '(^|/)ProjectSettings/ProjectVersion\.txt$'; then
+            echo "✓ تحتوي ProjectSettings/ProjectVersion.txt — مشروع Unity صالح"
+          else
+            echo "::error::الحزمة لا تحتوي ProjectSettings/ProjectVersion.txt"
+            echo "::error::حزمة ناقصة أو ليست مشروع Unity — أُلغي فكّ الضغط ولم يُمسّ المستودع."
+            exit 1
+          fi
+
+      - name: Extract into the repository root
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/x && mkdir -p /tmp/x
+          unzip -q "$ZIP_PATH" -d /tmp/x
+
+          SRC=/tmp/x
+          N="$(wc -l < /tmp/tops.txt)"
+          SINGLE="$(head -1 /tmp/tops.txt)"
+          # الافتراضي (الحقل فارغ أو true) = إنزال مستوى واحد إذا كان هناك جذر وحيد.
+          if [ "${STRIP_INPUT}" != "false" ] && [ "$N" = "1" ] && [ -d "/tmp/x/$SINGLE" ]; then
+            SRC="/tmp/x/$SINGLE"
+            echo "مجلد جذري وحيد → أُنزل مستوى واحدًا: $SRC"
+          else
+            echo "أُنسخ كما هو (جذور: $N، strip=${STRIP_INPUT:-default})"
+          fi
+
+          # tar يحافظ على الملفات المخفية مثل .github و.gitignore
+          ( cd "$SRC" && tar -cf - . ) | tar -xf - -C "$GITHUB_WORKSPACE"
+
+          if [ "${KEEP_INPUT}" = "false" ]; then
+            rm -f "$GITHUB_WORKSPACE/$ZIP_PATH"
+            echo "حُذفت الحزمة من المستودع بناءً على الطلب"
+          fi
+          echo "✓ نُسخ إلى جذر المستودع"
+
+      - name: Drop build artefacts that must never be committed
+        run: |
+          set -euo pipefail
+          for d in Library Temp obj Logs Build Builds __pycache__ .vs .idea; do
+            if [ -d "$GITHUB_WORKSPACE/$d" ]; then
+              echo "حذف $d/"
+              rm -rf "$GITHUB_WORKSPACE/$d"
+            fi
+          done
+          find "$GITHUB_WORKSPACE" -name '.DS_Store' -delete 2>/dev/null || true
+          find "$GITHUB_WORKSPACE" -name '*.pyc'      -delete 2>/dev/null || true
+          echo "✓ نظيف"
+
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+          if git diff --cached --quiet; then
+            echo "لا تغييرات — محتوى المستودع مطابق للحزمة بالفعل."
+            exit 0
+          fi
+
+          echo "--- المتغيّر (أول 40) ---"
+          git diff --cached --name-status | head -40
+          echo "الإجمالي: $(git diff --cached --name-only | wc -l) ملفًا"
+
+          git commit -m "Extract project files from $ZIP_PATH"
+
+          # الرفع قد يفشل بسبب صلاحية التوكن فقط. نعطي رسالة مفهومة بدل خطأ 403 غامض.
+          if ! git push origin "HEAD:$GITHUB_REF_NAME" 2>/tmp/push.log; then
+            cat /tmp/push.log
+            echo "::error::فشل رفع التغييرات إلى $GITHUB_REF_NAME."
+            echo "::error::السبب الأشهر: صلاحية التوكن للقراءة فقط."
+            echo "::error::الحل: Settings → Actions → General → Workflow permissions"
+            echo "::error::      → اختر \"Read and write permissions\" → Save، ثم أعد التشغيل."
+            echo "::error::سبب آخر محتمل: حماية الفرع (Branch protection) على $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "✓ رُفع إلى الفرع $GITHUB_REF_NAME"
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### نتيجة فكّ الضغط"
+            echo ""
+            echo "| العنصر | القيمة |"
+            echo "|---|---|"
+            echo "| الحزمة | \`${ZIP_PATH:-غير محددة}\` |"
+            echo "| الفرع | \`${GITHUB_REF_NAME}\` |"
+            echo "| ملفات C# | $(find "$GITHUB_WORKSPACE/Assets" -name '*.cs' 2>/dev/null | wc -l) |"
+            echo "| إصدار Unity | $(grep -h 'm_EditorVersion:' "$GITHUB_WORKSPACE/ProjectSettings/ProjectVersion.txt" 2>/dev/null || echo 'غير موجود') |"
+            echo ""
+            echo "**الخطوة التالية:** Actions → Build Android APK → Run workflow"
+          } >> "$GITHUB_STEP_SUMMARY"
