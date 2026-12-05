@@ -1,31 +1,25 @@
 name: Extract zip into repository
 
 # ─────────────────────────────────────────────────────────────────────────────
-# يفكّ ضغط iron-pubg-3d.zip ويرفعه إلى المستودع، جاهزًا لبناء Unity.
+# النسخة 3 — تشخيص كامل يطبع ما يراه الـ workflow بالضبط.
 #
-# الاستخدام من الموبايل:
-#   1) Actions → "Extract zip into repository" → Run workflow
-#   2) انتظر ~دقيقة، ثم Actions → "Build Android APK" → Run workflow
+# جديد في هذه النسخة (بسبب حالة: "مسحت كل الملفات ورفعت zip ثم ظهر: لم أجد الملف"):
+#   1. يطبع الفرع + الـ commit SHA + آخر commits + كل الملفات المتتبعة.
+#   2. يبحث عن الحزمة في الفرع الحالي، ثم في الشجرة كاملة، ثم **في كل الفروع
+#      الأخرى** (إن كان الرفع ذهب لفرع مختلف — وهذا سبب شائع جدًا).
+#   3. يكتشف إن كانت الحزمة محفوظة كـ Git LFS pointer (ملف وهمي 130 بايت).
+#   4. يطبع شجرة المستودع كاملة في صفحة الملخص حتى لو فشل — لترى بعينك.
 #
-# ماذا يفعل بالضبط:
-#   - يقرأ الحزمة (افتراضيًا iron-pubg-3d.zip من جذر المستودع).
-#   - إن كانت كل الملفات داخل مجلد جذري واحد (iron-pubg-3d/…) ينزل مستوى واحدًا،
-#     لأن Unity يبحث عن Assets/ وProjectSettings/ في جذر المستودع لا داخل مجلد.
-#   - لا يحذف شيئًا من محتوى الحزمة: الملفات الموجودة تُستبدل فقط.
-#   - يستبعد Library/ Temp/ obj/ Logs/ Build/ Builds/ __pycache__/ (ملفات مولّدة).
-#   - يرفض الحزمة التي لا تحتوي ProjectSettings/ProjectVersion.txt بدل إتلاف المستودع.
-#
-# يحتاج GITHUB_TOKEN المدمج (لا سرّ إضافي)، وصلاحية:
-#   Settings → Actions → General → Workflow permissions → Read and write permissions
+# الاستخدام: Actions → "Extract zip into repository" → Run workflow
 # ─────────────────────────────────────────────────────────────────────────────
 
 on:
   workflow_dispatch:
     inputs:
       zip_path:
-        description: 'مسار ملف ZIP داخل المستودع'
+        description: 'مسار الحزمة (اتركه فارغًا للبحث التلقائي)'
         required: false
-        default: 'iron-pubg-3d.zip'
+        default: ''
       strip_top_folder:
         description: 'إزالة المجلد الجذري الواحد (Unity يحتاج Assets/ في الجذر)'
         required: false
@@ -51,49 +45,205 @@ jobs:
     timeout-minutes: 20
 
     env:
-      # تُقرأ كمتغيرات بيئة لا كإدخال مباشر في الـ shell: آمنة من أي محرف خاص.
       ZIP_INPUT: ${{ inputs.zip_path }}
       STRIP_INPUT: ${{ inputs.strip_top_folder }}
       KEEP_INPUT: ${{ inputs.keep_zip }}
 
     steps:
-      - name: Checkout
+      # fetch-depth: 0 يجعلنا نرى كل الفروع والـ commits، لا آخر commit فقط.
+      - name: Checkout (all history + all branches)
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
-      - name: Verify the zip exists
+      - name: What does this run actually see?
         run: |
           set -euo pipefail
-          ZIP_PATH="${ZIP_INPUT:-iron-pubg-3d.zip}"
-          if [ ! -f "$ZIP_PATH" ]; then
-            echo "::error::لم أجد الملف: $ZIP_PATH"
-            echo "::error::تأكد أن الحزمة مرفوعة في جذر المستودع (Add file → Upload files)."
-            echo "--- الملفات الموجودة في الجذر ---"
-            ls -la
+          echo "════════ ما يراه هذا التشغيل ════════"
+          echo "الفرع المُشغَّل عليه : ${GITHUB_REF_NAME}"
+          echo "مرجع التشغيل        : ${GITHUB_REF}"
+          echo "commit SHA          : ${GITHUB_SHA}"
+          echo "الحدث               : ${GITHUB_EVENT_NAME}"
+          echo ""
+          echo "--- آخر 5 commits على ${GITHUB_REF_NAME} ---"
+          git log --oneline -5 || true
+          echo ""
+          echo "--- عدد الملفات المتتبعة (tracked) في هذا الفرع ---"
+          echo "$(git ls-files | wc -l) ملفًا"
+          echo ""
+          echo "--- كل الملفات في جذر الفرع الحالي ---"
+          git ls-files | sed 's|/.*||' | sort -u || true
+          echo ""
+          echo "--- هل يوجد أي .zip في هذا الفرع؟ ---"
+          git ls-files | grep -i '\.zip$' || echo "  (لا يوجد)"
+          echo ""
+          echo "--- كل الفروع الموجودة على البعيد ---"
+          git branch -r || true
+
+          # نحفظ هذا للخطوات التالية وللملخص
+          {
+            echo "DIAG_BRANCH=${GITHUB_REF_NAME}"
+            echo "DIAG_SHA=${GITHUB_SHA}"
+            echo "DIAG_TRACKED=$(git ls-files | wc -l)"
+          } >> "$GITHUB_ENV"
+
+      - name: Locate the zip
+        run: |
+          set -euo pipefail
+
+          # (أ) هل المشروع موجود أصلًا بلا حاجة للحزمة؟
+          if [ -f ProjectSettings/ProjectVersion.txt ] && [ -d Assets/Scripts ]; then
+            echo "PROJECT_ALREADY_OK=true" >> "$GITHUB_ENV"
+            echo "✓ المشروع موجود بالفعل في هذا الفرع — لا حاجة لفكّ ضغط."
+            exit 0
+          fi
+          echo "PROJECT_ALREADY_OK=false" >> "$GITHUB_ENV"
+
+          FOUND=""; FOUND_BRANCH=""
+
+          # (ب) المسار الذي كتبه المستخدم
+          if [ -n "${ZIP_INPUT}" ] && [ -f "${ZIP_INPUT}" ]; then
+            FOUND="${ZIP_INPUT}"; FOUND_BRANCH="${GITHUB_REF_NAME}"
+            echo "✓ وُجدت في المسار المحدد: $FOUND"
+          fi
+
+          # (ج) الاسم الافتراضي في الجذر
+          if [ -z "$FOUND" ] && [ -f iron-pubg-3d.zip ]; then
+            FOUND=iron-pubg-3d.zip; FOUND_BRANCH="${GITHUB_REF_NAME}"
+            echo "✓ وُجدت بالاسم الافتراضي في جذر الفرع الحالي"
+          fi
+
+          # (د) بحث في الشجرة كاملة
+          if [ -z "$FOUND" ]; then
+            echo "لم أجدها في الجذر — أبحث في الشجرة كاملة…"
+            C="$(git ls-files | grep -i '\.zip$' || true)"
+            if [ -z "$C" ]; then
+              C="$(find . -path ./.git -prune -o -type f -iname '*.zip' -print | sed 's|^\./||' | sort || true)"
+            fi
+            if [ -n "$C" ]; then
+              echo "--- ملفات ZIP في هذا الفرع ---"; echo "$C"
+              FOUND="$(echo "$C" | grep -i 'iron' | head -1 || true)"
+              [ -z "$FOUND" ] && FOUND="$(echo "$C" | head -1)"
+              FOUND_BRANCH="${GITHUB_REF_NAME}"
+            fi
+          fi
+
+          # (هـ) البحث في كل الفروع الأخرى — الحالة التي تكسر كل شيء عادة
+          if [ -z "$FOUND" ]; then
+            echo ""
+            echo "لم أجدها في هذا الفرع. أفحص الفروع الأخرى…"
+            git fetch origin '+refs/heads/*:refs/remotes/origin/*' --quiet 2>/dev/null || true
+            for RB in $(git branch -r --format='%(refname:short)' | grep -v HEAD || true); do
+              Z="$(git ls-tree -r --name-only "$RB" | grep -i '\.zip$' || true)"
+              if [ -n "$Z" ]; then
+                echo "  → في $RB:"
+                echo "$Z" | sed 's/^/      /'
+                if [ -z "$FOUND" ]; then
+                  FOUND="$(echo "$Z" | grep -i 'iron' | head -1 || true)"
+                  [ -z "$FOUND" ] && FOUND="$(echo "$Z" | head -1)"
+                  FOUND_BRANCH="$RB"
+                fi
+              fi
+            done
+            if [ -n "$FOUND" ]; then
+              echo ""
+              echo "::warning::الحزمة موجودة في الفرع '$FOUND_BRANCH' وليس في '${GITHUB_REF_NAME}'."
+              echo "::warning::السبب: الرفع ذهب لفرع مختلف. سأسحب منها الآن."
+              # نسحب الملف من الفرع الآخر إلى مساحة العمل
+              git show "${FOUND_BRANCH}:${FOUND}" > "/tmp/from-other-branch.zip"
+              FOUND_LOCAL="/tmp/from-other-branch.zip"
+            fi
+          fi
+
+          # (و) لم نجد شيئًا — نشخّص بدقة
+          if [ -z "$FOUND" ]; then
+            echo "::error::لا يوجد أي ملف .zip في أي فرع من هذا المستودع."
+            {
+              echo "### ❌ لا يوجد ملف ZIP في أي فرع"
+              echo ""
+              echo "**ما رآه هذا التشغيل:**"
+              echo ""
+              echo "| العنصر | القيمة |"
+              echo "|---|---|"
+              echo "| الفرع | \`${GITHUB_REF_NAME}\` |"
+              echo "| commit | \`${GITHUB_SHA:0:8}\` |"
+              echo "| ملفات متتبعة | $(git ls-files | wc -l) |"
+              echo ""
+              echo "**آخر commits على هذا الفرع:**"
+              echo '```'
+              git log --oneline -5 || echo "(لا commits)"
+              echo '```'
+              echo ""
+              echo "**كل الفروع:**"
+              echo '```'
+              git branch -r || echo "(لا فروع)"
+              echo '```'
+              echo ""
+              echo "**كل الملفات الموجودة الآن (حتى 150):**"
+              echo '```'
+              git ls-files | head -150 || echo "(فارغ)"
+              echo '```'
+              echo ""
+              echo "#### الأسباب المحتملة بالترتيب"
+              echo "1. **الرفع لم يكتمل** — الشبكة انقطعت قبل Commit. أعد الرفع وانتظر ظهور الملف في صفحة Code."
+              echo "2. **رُفع في مستودع آخر** — تأكد أنك في \`crypto4win1/Pubg-3d\`."
+              echo "3. **رُفع في فرع مختلف** — تحقق من قائمة الفروع في صفحة Code."
+              echo "4. **التشغيل على commit أقدم** — أعد تشغيل الـ workflow بعد التأكد من ظهور الحزمة."
+              echo "5. **اسم الملف مختلف أو ليس .zip** — مثل \`iron-pubg-3d.zip.zip\`."
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          echo "ZIP_PATH=$ZIP_PATH" >> "$GITHUB_ENV"
-          echo "✓ الحزمة: $ZIP_PATH ($(du -h "$ZIP_PATH" | cut -f1))"
 
-      - name: Inspect the zip before touching the repo
+          # (ز) فحص LFS + السلامة
+          SZ=$(wc -c < "${FOUND_LOCAL:-$FOUND}")
+          echo "حجم الملف: $SZ بايت"
+          if [ "$SZ" -lt 2000 ]; then
+            echo "::error::الملف $FOUND حجمه $SZ بايت فقط — هذا حجم 'Git LFS pointer' أو ملف فارغ."
+            echo "::error::GitHub يحوّل الملفات الكبيرة لـ LFS، والـ workflow يرى المؤشر لا المحتوى."
+            head -5 "${FOUND_LOCAL:-$FOUND}" || true
+            exit 1
+          fi
+          if ! unzip -tq "${FOUND_LOCAL:-$FOUND}" > /tmp/ziptest.log 2>&1; then
+            echo "::error::الملف تالف أو ليس ZIP صالحًا (رفع ناقص؟)."
+            cat /tmp/ziptest.log || true
+            exit 1
+          fi
+
+          if [ -n "${FOUND_LOCAL:-}" ]; then
+            echo "ZIP_PATH=$FOUND_LOCAL" >> "$GITHUB_ENV"
+            echo "ZIP_ORIGIN=$FOUND_BRANCH:$FOUND" >> "$GITHUB_ENV"
+          else
+            echo "ZIP_PATH=$FOUND" >> "$GITHUB_ENV"
+            echo "ZIP_ORIGIN=$FOUND_BRANCH:$FOUND" >> "$GITHUB_ENV"
+          fi
+          echo "✓ الحزمة سليمة: ${FOUND} ($(du -h "${FOUND_LOCAL:-$FOUND}" | cut -f1))"
+
+      - name: Verify it is a Unity project
+        if: env.PROJECT_ALREADY_OK != 'true'
         run: |
           set -euo pipefail
-          echo "--- عدد المداخل ---"
-          unzip -l "$ZIP_PATH" | tail -2
-
           unzip -Z1 "$ZIP_PATH" | cut -d/ -f1 | sort -u > /tmp/tops.txt
-          echo "--- الجذور ---"
-          cat /tmp/tops.txt
-          echo "عدد الجذور: $(wc -l < /tmp/tops.txt)"
+          echo "--- الجذور داخل الحزمة ---"; cat /tmp/tops.txt
 
           if unzip -Z1 "$ZIP_PATH" | grep -qE '(^|/)ProjectSettings/ProjectVersion\.txt$'; then
             echo "✓ تحتوي ProjectSettings/ProjectVersion.txt — مشروع Unity صالح"
           else
-            echo "::error::الحزمة لا تحتوي ProjectSettings/ProjectVersion.txt"
-            echo "::error::حزمة ناقصة أو ليست مشروع Unity — أُلغي فكّ الضغط ولم يُمسّ المستودع."
+            echo "::error::الحزمة لا تحتوي ProjectSettings/ProjectVersion.txt — ليست مشروع Unity."
+            {
+              echo "### ❌ الحزمة ليست مشروع Unity"
+              echo ""
+              echo "الملف: \`${ZIP_ORIGIN:-$ZIP_PATH}\`"
+              echo ""
+              echo "أول 30 مدخلًا:"
+              echo '```'
+              unzip -Z1 "$ZIP_PATH" | head -30
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
       - name: Extract into the repository root
+        if: env.PROJECT_ALREADY_OK != 'true'
         run: |
           set -euo pipefail
           rm -rf /tmp/x && mkdir -p /tmp/x
@@ -102,31 +252,27 @@ jobs:
           SRC=/tmp/x
           N="$(wc -l < /tmp/tops.txt)"
           SINGLE="$(head -1 /tmp/tops.txt)"
-          # الافتراضي (الحقل فارغ أو true) = إنزال مستوى واحد إذا كان هناك جذر وحيد.
           if [ "${STRIP_INPUT}" != "false" ] && [ "$N" = "1" ] && [ -d "/tmp/x/$SINGLE" ]; then
             SRC="/tmp/x/$SINGLE"
             echo "مجلد جذري وحيد → أُنزل مستوى واحدًا: $SRC"
           else
-            echo "أُنسخ كما هو (جذور: $N، strip=${STRIP_INPUT:-default})"
+            echo "أُنسخ كما هو (جذور: $N)"
           fi
 
-          # tar يحافظ على الملفات المخفية مثل .github و.gitignore
           ( cd "$SRC" && tar -cf - . ) | tar -xf - -C "$GITHUB_WORKSPACE"
 
           if [ "${KEEP_INPUT}" = "false" ]; then
-            rm -f "$GITHUB_WORKSPACE/$ZIP_PATH"
-            echo "حُذفت الحزمة من المستودع بناءً على الطلب"
+            rm -f "$GITHUB_WORKSPACE/iron-pubg-3d.zip" "$GITHUB_WORKSPACE/$ZIP_PATH" 2>/dev/null || true
+            echo "حُذفت الحزمة بناءً على الطلب"
           fi
           echo "✓ نُسخ إلى جذر المستودع"
 
       - name: Drop build artefacts that must never be committed
+        if: env.PROJECT_ALREADY_OK != 'true'
         run: |
           set -euo pipefail
           for d in Library Temp obj Logs Build Builds __pycache__ .vs .idea; do
-            if [ -d "$GITHUB_WORKSPACE/$d" ]; then
-              echo "حذف $d/"
-              rm -rf "$GITHUB_WORKSPACE/$d"
-            fi
+            [ -d "$GITHUB_WORKSPACE/$d" ] && { echo "حذف $d/"; rm -rf "$GITHUB_WORKSPACE/$d"; } || true
           done
           find "$GITHUB_WORKSPACE" -name '.DS_Store' -delete 2>/dev/null || true
           find "$GITHUB_WORKSPACE" -name '*.pyc'      -delete 2>/dev/null || true
@@ -141,27 +287,21 @@ jobs:
 
           git add -A
           if git diff --cached --quiet; then
-            echo "لا تغييرات — محتوى المستودع مطابق للحزمة بالفعل."
+            echo "لا تغييرات — المحتوى مطابق بالفعل."
             exit 0
           fi
 
-          echo "--- المتغيّر (أول 40) ---"
-          git diff --cached --name-status | head -40
-          echo "الإجمالي: $(git diff --cached --name-only | wc -l) ملفًا"
+          echo "الإجمالي: $(git diff --cached --name-only | wc -l) ملفًا جديدًا/متغيّرًا"
+          git commit -m "Extract project files from ${ZIP_ORIGIN:-$ZIP_PATH}"
 
-          git commit -m "Extract project files from $ZIP_PATH"
-
-          # الرفع قد يفشل بسبب صلاحية التوكن فقط. نعطي رسالة مفهومة بدل خطأ 403 غامض.
           if ! git push origin "HEAD:$GITHUB_REF_NAME" 2>/tmp/push.log; then
             cat /tmp/push.log
-            echo "::error::فشل رفع التغييرات إلى $GITHUB_REF_NAME."
-            echo "::error::السبب الأشهر: صلاحية التوكن للقراءة فقط."
-            echo "::error::الحل: Settings → Actions → General → Workflow permissions"
-            echo "::error::      → اختر \"Read and write permissions\" → Save، ثم أعد التشغيل."
-            echo "::error::سبب آخر محتمل: حماية الفرع (Branch protection) على $GITHUB_REF_NAME."
+            echo "::error::فشل الرفع إلى $GITHUB_REF_NAME."
+            echo "::error::السبب الأشهر: صلاحية للقراءة فقط."
+            echo "::error::الحل: Settings → Actions → General → Workflow permissions → Read and write permissions → Save."
             exit 1
           fi
-          echo "✓ رُفع إلى الفرع $GITHUB_REF_NAME"
+          echo "✓ رُفع إلى $GITHUB_REF_NAME"
 
       - name: Summary
         if: always()
@@ -171,10 +311,23 @@ jobs:
             echo ""
             echo "| العنصر | القيمة |"
             echo "|---|---|"
-            echo "| الحزمة | \`${ZIP_PATH:-غير محددة}\` |"
-            echo "| الفرع | \`${GITHUB_REF_NAME}\` |"
-            echo "| ملفات C# | $(find "$GITHUB_WORKSPACE/Assets" -name '*.cs' 2>/dev/null | wc -l) |"
+            echo "| الفرع | \`${DIAG_BRANCH:-${GITHUB_REF_NAME}}\` |"
+            echo "| commit | \`${DIAG_SHA:0:8}\` |"
+            echo "| ملفات متتبعة عند البدء | ${DIAG_TRACKED:-?} |"
+            echo "| الحزمة | \`${ZIP_ORIGIN:-لم تُستخدم}\` |"
+            echo "| ملفات C# في المستودع | $(find "$GITHUB_WORKSPACE/Assets" -name '*.cs' 2>/dev/null | wc -l) |"
             echo "| إصدار Unity | $(grep -h 'm_EditorVersion:' "$GITHUB_WORKSPACE/ProjectSettings/ProjectVersion.txt" 2>/dev/null || echo 'غير موجود') |"
             echo ""
-            echo "**الخطوة التالية:** Actions → Build Android APK → Run workflow"
+            if [ -d "$GITHUB_WORKSPACE/Assets/Scripts" ] && [ -f "$GITHUB_WORKSPACE/ProjectSettings/ProjectVersion.txt" ]; then
+              echo "✅ **المستودع الآن مشروع Unity كامل — جاهز للبناء.**"
+              echo ""
+              echo "**الخطوة التالية:** Actions → Build Android APK → Run workflow"
+            else
+              echo "⚠️ **المشروع غير مكتمل.**"
+              echo ""
+              echo "**كل الملفات في المستودع الآن:**"
+              echo '```'
+              ( cd "$GITHUB_WORKSPACE" && git ls-files | head -120 )
+              echo '```'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
