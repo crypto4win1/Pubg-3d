@@ -81,6 +81,15 @@ namespace IronFront.Editor
             Debug.Log("[BuildAndroid] Building " + options.scenes.Length +
                       " scenes → " + outputPath);
 
+            // Build-speed settings for a 2-core CI runner. Applied here (not in
+            // SetupProject) so both local and CI builds get them, and so the
+            // values cannot be overwritten by an earlier settings pass.
+            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android,
+                UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize);
+            PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Android,
+                Il2CppCompilerConfiguration.Release);
+            Debug.Log("[BuildAndroid] IL2CPP: OptimizeSize + Release configuration.");
+
             BuildReport report = BuildPipeline.BuildPlayer(options);
             BuildSummary summary = report.summary;
 

@@ -105,7 +105,13 @@ namespace IronFront.Editor
             EnsureShaderInBuild("Sprites/Default");
             EnsureShaderInBuild("Unlit/Color");
             EnsureShaderInBuild("Unlit/Transparent");
-            EnsureShaderInBuild("Universal Render Pipeline/Lit");
+
+            // Faster IL2CPP builds. OptimizeSize generates less C++ (about a
+            // third faster to compile) with negligible cost for this game;
+            // Master/Release optimisation without it is what makes ARM64
+            // builds crawl on a 2-core CI runner.
+            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android,
+                UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize);
 
             Debug.Log("[IronFrontSetup] Render pipeline: Built-in (URP asset not assigned on purpose).");
         }
@@ -115,8 +121,28 @@ namespace IronFront.Editor
         /// Every material in this game is created at runtime with Shader.Find,
         /// so these must be pinned or Shader.Find returns null on device.
         /// </summary>
+        /// <summary>
+        /// Pins a Built-in-pipeline shader into m_AlwaysIncludedShaders so
+        /// shader stripping cannot remove it (all materials here are created
+        /// at runtime with Shader.Find).
+        ///
+        /// NEVER pass a URP/SRP shader here. An always-included SRP shader is
+        /// compiled for every one of its keywords on every target graphics
+        /// API. Universal Render Pipeline/Lit alone expands to tens of
+        /// thousands of variants - in a Built-in project where it is not even
+        /// used this turned the Android build into a 4-hour hang.
+        /// </summary>
         static void EnsureShaderInBuild(string shaderName)
         {
+            // Hard guard: SRP shaders must never reach the always-included list.
+            if (shaderName.StartsWith("Universal Render Pipeline") ||
+                shaderName.StartsWith("HDRP") ||
+                shaderName.StartsWith("Shader Graphs"))
+            {
+                Debug.LogWarning("[IronFrontSetup] Refusing to pin SRP shader: " + shaderName);
+                return;
+            }
+
             var shader = Shader.Find(shaderName);
             if (shader == null)
             {
@@ -138,8 +164,7 @@ namespace IronFront.Editor
 
                 list.InsertArrayElementAtIndex(list.arraySize);
                 list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
-                so.ApplyModifiedProperties();
-                AssetDatabase.SaveAssets();
+                so.ApplyModifiedPropertiesWithoutUndo(); // no undo stack in batch mode
                 Debug.Log("[IronFrontSetup] Always-include shader: " + shaderName);
             }
             catch (System.Exception e)
