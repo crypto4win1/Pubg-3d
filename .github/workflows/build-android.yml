@@ -30,7 +30,7 @@ jobs:
   build:
     name: Unity 6 · IL2CPP · ARM64
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 150
 
     env:
       # Unity Personal (الخطة المجانية) = بريد + كلمة سر فقط. لا Serial ولا .ulf.
@@ -42,6 +42,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      # مساحة القرص على عدّاء GitHub (~14 غيغا) تضيق أثناء IL2CPP فيبدأ النظام
+      # في التبديل على القرص فيبدو البناء "معلقًا". حذف ما لا نحتاجه يحرّر ~25 غيغا.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk \
+                      /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
 
       # يفشل خلال ثوانٍ برسالة واضحة بدل 20 دقيقة داخل البناء.
       - name: Check Unity credentials
@@ -65,7 +73,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ hashFiles('Packages/manifest.json', 'Packages/packages-lock.json', 'ProjectSettings/**', 'Assets/**') }}
+          # المفتاح يجب ألا يشمل Assets/Scripts: تعديل سكربت لا يُبطل استيراد
+          # الأصول، لكنه كان يُبطل الكاش بالكامل فيعيد البناء من الصفر كل مرة
+          # (ساعتان+ لكل إصلاح). الأصول غير النصية وحدها تُغيّر Library فعليًا.
+          key: Library-Android-${{ hashFiles('Packages/**', 'ProjectSettings/**', 'Assets/**/*.mat', 'Assets/**/*.asset', 'Assets/**/*.unity', 'Assets/**/*.meta') }}
           restore-keys: |
             Library-Android-
 
