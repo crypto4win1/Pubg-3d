@@ -3,7 +3,6 @@
     "rootNamespace": "IronFront.Editor",
     "references": [
         "IronFront",
-        "Unity.RenderPipelines.Universal.Runtime",
         "UnityEngine.UI"
     ],
     "includePlatforms": [

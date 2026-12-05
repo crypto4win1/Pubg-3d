@@ -70,10 +70,17 @@ namespace IronFront.BattleRoyale
             camGo.AddComponent<DayNight.NightVision>(); // green-mode toggle for night matches
             weapons.SwitchWeapon(0); // rebuild the view model now that a camera exists
 
-            // Disable any leftover scene camera so only one renders.
-            var main = Camera.main;
-            if (main != null && main.gameObject != camGo) main.enabled = false;
+            // Take over rendering: tag the player camera as MainCamera first,
+            // then switch off every other camera (including the bootstrap one
+            // created at scene start). Camera.main is resolved *after* tagging,
+            // otherwise it can still point at the bootstrap camera.
             cam.tag = "MainCamera";
+            var others = Object.FindObjectsByType<Camera>(FindObjectsSortMode.None);
+            for (int i = 0; i < others.Length; i++)
+            {
+                var other = others[i];
+                if (other != null && other.gameObject != camGo) other.enabled = false;
+            }
             return go;
         }
 

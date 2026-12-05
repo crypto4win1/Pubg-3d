@@ -2,16 +2,28 @@ name: Build Android APK
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
-# الرخصة — اقرأ هذا أولًا إذا كنت تستخدم Unity Personal (المجانية):
+# ── الرخصة (Unity Personal / المجانية) ────────────────────────────────────
 #   Unity أوقفت التفعيل اليدوي/المكتبي لرخص Personal، لذلك ملف Unity_lic.ulf
-#   لم يبق صالحًا على الخوادم السحابية (مرتبط بجهاز إنشائه → خطأ
-#   "Machine bindings don't match"). التفعيل الآن يتم بحساب Unity مباشرة:
+#   لم يبق صالحًا على الخوادم السحابية. التفعيل يتم بحساب Unity مباشرة:
 #       UNITY_EMAIL    = بريد حساب Unity
 #       UNITY_PASSWORD = كلمة مرور الحساب (حروف وأرقام فقط، بدون 2FA)
 #   اختياري لرخص Plus/Pro المدفوعة: UNITY_SERIAL.
-#   لا تضف UNITY_LICENSE إلا إذا كنت على Enterprise/Industry:
-#   المتغير الفارغ يعطّل مسار تفعيل Personal في game-ci.
-#   المقعد يُعاد تلقائيًا عند نهاية المهمة (حتى لو فشلت).
+#   لا تضف UNITY_LICENSE لرخصة Personal — المتغير الفارغ يعطّل المسار.
+#
+# ── الإصدارات (تحقق: ديسمبر 2026) ─────────────────────────────────────────
+#   game-ci/unity-builder  @v6      غلاف رفيع حول game-ci CLI، مستقر منذ 2026-09
+#   cliVersion             v0.1.77  مثبّت: حلّ "latest" يطلب GitHub API ويرد 403
+#   actions/checkout       @v7      Node 24 (v4 يعمل عبر shim توافق فقط)
+#   actions/cache          @v5      Node 24
+#   actions/upload-artifact @v7     Node 24
+#   ملاحظة: Node.js 20 أُزيل من عدّاءات GitHub في 2026-09-23. إبقاء @v4 يعتمد
+#   على shim غير مضمون مستقبلًا، لذلك رُفعت كل الإصدارات.
+#
+# ── لماذا buildMethod مخصص؟ ───────────────────────────────────────────────
+#   game-ci v6 يتحقق من سجل Unity ويشترط وجود "Build succeeded!" أو بلوك
+#   "# Build results #" يحوي "Errors: 0". الطريقة الافتراضية تطبعها تلقائيًا،
+#   أما الطريقة المخصصة فلا — لذلك BuildAndroid.cs يطبعها بنفسه حرفيًا.
+#   manualExit: true يمنع -quit لأن BuildAndroid ينهي العملية بعد الطباعة.
 
 on:
   workflow_dispatch: {}
@@ -33,17 +45,16 @@ jobs:
     timeout-minutes: 100
 
     env:
-      # Unity Personal (الخطة المجانية) = بريد + كلمة سر فقط. لا Serial ولا .ulf.
-      # UNITY_SERIAL اختياري لرخص Plus/Pro؛ غيابه لا يؤثر على Personal.
+      # Unity Personal = بريد + كلمة سر فقط. لا Serial ولا .ulf.
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      # مساحة القرص على عدّاء GitHub (~14 غيغا) تضيق أثناء IL2CPP فيبدأ النظام
+      # مساحة القرص على عدّاء GitHub ~14 غيغا وتضيق أثناء IL2CPP فيبدأ النظام
       # في التبديل على القرص فيبدو البناء "معلقًا". حذف ما لا نحتاجه يحرّر ~25 غيغا.
       - name: Free disk space
         run: |
@@ -54,65 +65,58 @@ jobs:
       # يفشل خلال ثوانٍ برسالة واضحة بدل 20 دقيقة داخل البناء.
       - name: Check Unity credentials
         run: |
-          # Unity Personal: البريد + كلمة السر كافيان. لا حاجة لأي Serial.
           if [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
             if [ -z "$UNITY_SERIAL" ]; then
               echo "::error::Missing UNITY_EMAIL / UNITY_PASSWORD."
               echo "::error::Unity Personal needs only these two secrets (no serial, no .ulf)."
-              echo "::error::Add them in Settings → Secrets and variables → Actions."
+              echo "::error::Add them in Settings -> Secrets and variables -> Actions."
               exit 1
             fi
             echo "::warning::No email/password: relying on UNITY_SERIAL (paid licence)."
           fi
-          echo "Unity credentials present — method will be: $( \
-            if [ -n "$UNITY_SERIAL" ] && [ -n "$UNITY_EMAIL" ] && [ -n "$UNITY_PASSWORD" ]; then echo serial; \
-            else echo personal; fi ) (values never printed)."
+          echo "Unity credentials present (values never printed)."
 
       # كاش Library: Unity لا يعيد استيراد الأصول إلا عند تغيّرها.
       - name: Cache Library
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: Library
-          # المفتاح يجب ألا يشمل Assets/Scripts: تعديل سكربت لا يُبطل استيراد
-          # الأصول، لكنه كان يُبطل الكاش بالكامل فيعيد البناء من الصفر كل مرة
-          # (ساعتان+ لكل إصلاح). الأصول غير النصية وحدها تُغيّر Library فعليًا.
-          key: Library-Android-${{ hashFiles('Packages/**', 'ProjectSettings/**', 'Assets/**/*.mat', 'Assets/**/*.asset', 'Assets/**/*.unity', 'Assets/**/*.meta') }}
+          # المفتاح لا يشمل Assets/Scripts: تعديل سكربت لا يُبطل استيراد الأصول،
+          # لكنه كان يُبطل الكاش بالكامل فيعيد البناء من الصفر (ساعتان+ لكل إصلاح).
+          key: Library-Android-${{ hashFiles('Packages/**', 'ProjectSettings/**', 'Assets/**/*.mat', 'Assets/**/*.asset', 'Assets/**/*.unity', 'Assets/**/*.shader', 'Assets/**/*.meta') }}
           restore-keys: |
             Library-Android-
 
       # كاش IL2CPP (bee) لإعادة استخدام الكود المترجم بين التشغيلات.
       - name: Cache IL2CPP build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ runner.temp }}/_github_home/.cache/unity3d/bee
           key: IncrementalCache-Android-${{ github.sha }}
           restore-keys: |
             IncrementalCache-Android-
 
-      # v6 = غلاف game-ci CLI: يفهم تفعيل Personal ببريد/كلمة سر فقط
-      # (النسخة v4 كانت ترفض العمل بدون ملف .ulf).
-      # manualExit يزيل -quit لأن BuildAndroid.Build ينهي العملية بنفسه
-      # بعد طباعة تقرير النتائج الذي تتحقق منه game-ci.
       - name: Build APK
         uses: game-ci/unity-builder@v6
         with:
           # تثبيت إصدار الـ CLI بدل "latest": حلّ "latest" يطلب GitHub API
-          # أحيانًا فيرد 403 (حد المعدل المشترك بين خوادم GitHub) فيموت البناء
-          # قبل أن يبدأ. التثبيت يتخطى طلب الـ API بالكامل.
+          # أحيانًا فيرد 403 (حد المعدل المشترك) فيموت البناء قبل أن يبدأ.
           cliVersion: v0.1.77
           targetPlatform: Android
           buildMethod: IronFront.Editor.BuildAndroid.Build
           manualExit: true
           androidExportType: androidPackage
-          # نسخة ثابتة لا تعتمد على وسوم git (مستودع جديد بلا وسوم).
+          # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
           version: '1.0.0'
           androidVersionCode: '1'
-          # الأداء متوازن: رقم 34 هو هدف Unity 6 الافتراضي عند إصدار هذا المشروع.
-          androidTargetSdkVersion: '34'
+          # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
+          # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
+          # يدعم أحجام صفحات 16 KB الإلزامية.
+          androidTargetSdkVersion: '36'
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: IRONFRONT3D-apk
           path: |
@@ -121,17 +125,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # "if: always()" - a cancelled job may skip failure() steps, and the log
-      # is the only way to see where a hang happened.
+      # "if: always()" — المهمة الملغاة قد تتخطى خطوات failure()، والسجل هو
+      # الطريق الوحيد لمعرفة أين توقف البناء.
       - name: Upload Unity logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unity-logs
           path: |
             **/*.log
             Logs/**
-            /home/runner/**/Editor.log
           if-no-files-found: ignore
           retention-days: 7
-          if-no-files-found: ignore

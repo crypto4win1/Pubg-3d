@@ -20,6 +20,12 @@ namespace IronFront.Core
             Debug.Log("[GameSceneBootstrap] Building match scene...");
             Time.timeScale = 1f;
 
+            EnsureRenderCamera();
+
+            // Proof-of-life probe: draws with IMGUI so it cannot be affected by
+            // canvases, fonts, shaders or the render pipeline.
+            new GameObject("BootProbe").AddComponent<BootProbe>();
+
             // --- Environment -------------------------------------------------
             var map = new GameObject("Map");
             var builder = map.AddComponent<MapBuilder>();
@@ -68,6 +74,52 @@ namespace IronFront.Core
             uiGo.AddComponent<UIRoot>();
 
             Debug.Log("[GameSceneBootstrap] Scene ready.");
+        }
+
+        /// <summary>
+        /// Guarantees that a working camera exists from the very first frame,
+        /// independent of the match flow.
+        ///
+        /// This is the fix for the black-world bug: the only camera in the
+        /// project used to be created inside MatchManager.SpawnFighters, ~0.75 s
+        /// into the coroutine chain. If that chain stalled, nothing drew the 3D
+        /// scene at all while the Screen Space Overlay HUD kept rendering -
+        /// exactly the reported symptom (full HUD over pure black).
+        ///
+        /// CharacterAssembler.CreatePlayer still builds its own third-person
+        /// rig later; this camera simply steps aside (depth 0, disabled) once a
+        /// real one appears.
+        /// </summary>
+        void EnsureRenderCamera()
+        {
+            var existing = Camera.main;
+            if (existing != null)
+            {
+                Debug.Log("[GameSceneBootstrap] Camera already present: " + existing.name);
+                return;
+            }
+
+            var go = new GameObject("BootstrapCamera");
+            go.tag = "MainCamera";
+            var cam = go.AddComponent<Camera>();
+            cam.depth = 0;
+            cam.fieldOfView = 60f;
+            cam.nearClipPlane = 0.1f;
+            cam.farClipPlane = 1200f;
+            cam.clearFlags = CameraClearFlags.Skybox;
+            cam.backgroundColor = new Color(0.55f, 0.70f, 0.86f);
+            cam.allowHDR = false;
+            cam.allowMSAA = false;
+
+            // Looking at the middle of the map from above: even with no player
+            // yet, the world is visible instead of a black void.
+            go.transform.position = new Vector3(0f, 120f, -180f);
+            go.transform.rotation = Quaternion.Euler(28f, 0f, 0f);
+
+            go.AddComponent<AudioListener>();
+            go.AddComponent<BootstrapCameraFollow>();
+
+            Debug.Log("[GameSceneBootstrap] Bootstrap camera created (depth 0).");
         }
     }
 }

@@ -17,13 +17,13 @@ namespace IronFront.Core
     public class MapBuilder : MonoBehaviour
     {
         [Header("Map size (meters)")]
-        public Vector2 mapSize = new Vector2(2400f, 1600f);
+        public Vector2 mapSize = new Vector2(900f, 900f);
 
         [Header("Density (tuned for mid-range phones)")]
-        public int cityBuildings = 26;
-        public int treeCount = 420;
-        public int rockCount = 140;
-        public int bushCount = 220;
+        public int cityBuildings = 34;
+        public int treeCount = 320;
+        public int rockCount = 90;
+        public int bushCount = 150;
 
         [Header("World")]
         public bool bakeNavMesh = true;
@@ -74,7 +74,10 @@ namespace IronFront.Core
             BuildVehicles();
             NatureScatter.ScatterRegion(transform, Vector2.zero, new Vector2(mapSize.x * 0.96f, mapSize.y * 0.96f),
                                         _exclusions, treeCount, rockCount, bushCount);
-            if (bakeNavMesh) BakeNavMesh();
+            // Bake the NavMesh on the next frame, not inside Awake: voxelising
+            // a 900x900 m island blocks the first frame for seconds on a
+            // mid-range phone and makes the app look frozen.
+            if (bakeNavMesh) StartCoroutine(BakeNavMeshNextFrame());
             Debug.Log("[MapBuilder] Map built. Loot points: " + _lootPoints.Count +
                       ", spawn points: " + _spawnPoints.Count);
         }
@@ -320,6 +323,14 @@ namespace IronFront.Core
             go.transform.localScale = scale;
             go.GetComponent<Renderer>().sharedMaterial = Mats.Cached(color);
             return go;
+        }
+
+        System.Collections.IEnumerator BakeNavMeshNextFrame()
+        {
+            yield return null;   // let the first frame render
+            Debug.Log("[MapBuilder] Baking NavMesh...");
+            BakeNavMesh();
+            Debug.Log("[MapBuilder] NavMesh step finished.");
         }
 
         void BakeNavMesh()

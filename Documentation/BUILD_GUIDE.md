@@ -142,9 +142,9 @@ game-ci يختار مسار الملف بدل مسار الحساب فيفشل �
 Checkout → فحص وجود الأسرار (ثوانٍ) → استرجاع الكاش
    → game-ci/unity-builder@v6
         ├─ تفعيل الرخصة عبر حساب Unity (Personal)  ← يُعاد المقعد في النهاية
-        ├─ فتح Unity 6000.0.23f1 في صورة Docker للأندرويد
+        ├─ فتح Unity 6000.0.86f1 في صورة Docker للأندرويد
         ├─ تنفيذ: -executeMethod IronFront.Editor.BuildAndroid.Build
-        │     ├─ IRON FRONT → Setup Project (URP + إعدادات أندرويد)
+        │     ├─ IRON FRONT → Setup Project (Built-in RP + إعدادات أندرويد)
         │     ├─ تطبيق وسائط CI (-customBuildPath، versionCode، targetSdk)
         │     ├─ IronFrontValidator (يفشل فورًا قبل 20 دقيقة ضائعة)
         │     ├─ BuildPipeline.BuildPlayer → build/Android/IRONFRONT3D.apk
@@ -189,7 +189,7 @@ Checkout → فحص وجود الأسرار (ثوانٍ) → استرجاع ال
 
 ## 7. على حاسوب مع Unity (اختياري، نفس المشروع)
 
-1. تثبيت Unity Hub → Unity **6000.0.23f1** + **Android Build Support**
+1. تثبيت Unity Hub → Unity **6000.0.86f1** + **Android Build Support**
    (SDK/NDK/OpenJDK).
 2. فتح مجلد المشروع.
 3. قائمة **IRON FRONT → Setup Project (First Run)**.
@@ -210,12 +210,89 @@ python3 Tools/validate_project.py   # 31 فحصًا هيكليًا بدون Unit
 
 | العنصر | القيمة |
 |---|---|
-| إصدار Unity | `6000.0.23f1` (مثبت في `ProjectSettings/ProjectVersion.txt`) |
-| صورة game-ci | `unityci/editor:ubuntu-6000.0.23f1-android-4.0.0` |
+| إصدار Unity | `6000.0.86f1` (آخر إصدار في فرع 6.0 LTS — مثبت في `ProjectVersion.txt`) |
+| صورة game-ci | `unityci/editor:ubuntu-6000.0.86f1-android-4.0.0` (موجودة على Docker Hub) |
 | الحزمة | `com.ironfront.br3d` |
 | الإصدار / versionCode | `1.0.0` / `1` |
 | المعمارية | ARM64 فقط (يكفي Redmi Note 8 Pro) |
-| minSdk / targetSdk | 24 / 34 |
-| حجم APK متوقع | 60–120 MB (IL2CPP + URP) |
+| minSdk / targetSdk | 24 / **36** (إلزامي على Google Play منذ 2026-08-31) |
+| حجم APK متوقع | 50–100 MB (IL2CPP + Built-in RP) |
 | حد Actions المجاني | 2000 دقيقة/شهر للـ Private — كل بناء ~1–2 ساعة، خذ ذلك في الحسبان |
 | مدة الاحتفاظ بالـ Artifact | 30 يومًا |
+
+---
+
+## 9. تحديثات ديسمبر 2026 — ما تغيّر ولماذا
+
+تم التحقق من هذه النقاط مباشرة من المصادر الرسمية (Unity release pages،
+Docker Hub، GitHub changelog، سجل حزم Unity) لا من الذاكرة:
+
+### 9.1 إصدار Unity: من 6000.0.23f1 إلى 6000.0.86f1
+فرع **Unity 6.0 LTS انتهى دعمه في أكتوبر 2026** (آخر تحديث عام: 6000.0.86f1).
+السبب الحاسم للبقاء على 6.0 بدل القفز إلى 6.3 LTS:
+- **6000.0.46f1+ يمكنه استهداف Android API 36** — وهو إلزامي على Google Play
+  منذ 2026-08-31 للتطبيقات والتحديثات الجديدة.
+- **6000.0.38f1+ يدعم أحجام صفحات 16 KB** الإلزامية على Android.
+- الصورة `unityci/editor:ubuntu-6000.0.86f1-android-4.0.0` **موجودة فعلًا** على
+  Docker Hub (تحقق عبر API، الحجم 7.28 GB).
+- الانتقال إلى 6.3 LTS ممكن لاحقًا: لم يتغير أي API يستخدمه المشروع
+  (`FindObjectsByType` موجود منذ 2022.2، و`linearVelocity` منذ 6.0).
+
+### 9.2 targetSdk: من 34 إلى 36
+`androidTargetSdkVersion: '36'` في الـ workflow، و`BuildAndroid.cs` يحوّله إلى
+`AndroidSdkVersions.AndroidApiLevel36` عبر `Enum.IsDefined` (يرجع إلى Auto
+بأمان لو لم يكن العضو موجودًا). الترتيب مهم: `ApplyRuntimeSettings()` تُعيد
+الإعدادات إلى Auto، ثم `ApplyCommandLineOptions()` تضبط 36 — وهو الترتيب
+الحالي في `RunBuild()`.
+
+### 9.3 GitHub Actions: Node 20 أُزيل نهائيًا
+أُزيل Node.js 20 من عدّاءات GitHub في **2026-09-23**؛ إصدارات `@v4` تعمل عبر
+shim توافق غير مضمون. كل الأدوات رُفعت:
+
+| الأداة | قبل | بعد |
+|---|---|---|
+| actions/checkout | v4 | **v7** |
+| actions/cache | v4 | **v5** |
+| actions/upload-artifact | v4 | **v7** |
+| actions/setup-python | v5 | **v7** |
+
+### 9.4 game-ci: الإبقاء على v6
+`game-ci/unity-builder@v6` هو الإصدار المستقر (سبتمبر 2026)، غلاف رفيع حول
+game-ci CLI. **لا يزال يتحقق** من أن سجل Unity يحتوي `Build succeeded!` أو
+`# Build results #` مع `Errors: 0` — و`BuildAndroid.cs` يطبع الاثنين حرفيًا ثم
+`EditorApplication.Exit(0)`. لا حاجة إلى v5.0.1 (`dockerShmSize`) لأن v6 يرث
+إصلاح الذاكرة المشتركة لـ Unity 6.6+.
+
+### 9.5 URP: حُذف من الحزم نهائيًا
+المشروع **Built-in RP** بالكامل. كان `com.unity.render-pipelines.universal
+17.0.3` في manifest رغم أن:
+- لا سكربت ولا أصل يستخدم URP،
+- `GraphicsSettings.defaultRenderPipeline` مضبوط على `null` عن قصد،
+- **الإصدار 17.0.3 غير موجود على السجل العام** (`packages.unity.com` يخدم
+  إصدارات 7.x–10.x فقط) → محاولة حلّ حزمة غير متاحة في كل بناء.
+
+حُذفت أيضًا `com.unity.test-framework` (الاختبارات تستخدم UTF المدمج مع المحرر).
+و`IronFront.Editor.asmdef` كان يشير إلى
+`Unity.RenderPipelines.Universal.Runtime` — مرجع كان سيُسقط كل سكربتات المحرر.
+
+### 9.6 InputSystem: من 1.12.0 إلى 1.14.2
+تنزيل المصدر الرسمي لـ 1.12.0 و1.14.2 من `download.packages.unity.com` أظهر أن
+`InputAction.cs` **متطابق** في الاثنين: الباني `InputAction(string, InputActionType,
+string, ...)` في السطر 761، و`ReadValue<TValue>() where TValue : struct` في
+السطر 2410. الفروق في 1.14.2 إصلاحات أجهزة/منصات لا تمس الواجهة. الترقية آمنة.
+(التحقق بالترجمة استخدم توقيعات 1.12.0 لأنها المصدر الذي قُرئ كاملًا، وهي
+مطابقة لـ 1.14.2 حرفيًا في كل عضو يستدعيه المشروع.)
+
+### 9.7 ما لم يتغير (بأسباب وجيهة)
+- **GLES3 فقط** — Vulkan على Mali-G76 مع IL2CPP يسبب تجمّدًا.
+- **IL2CPP + ARM64 + OptimizeSize** — Mono + ARM64 يبني armv7 بصمت.
+- **بلا shader pinning** — كان يسبب تجمّدًا لساعات في #26/#30.
+- **الكاميرا في Awake** — هو الإصلاح الجذري للشاشة السوداء.
+
+### 9.8 تنبيه صادق
+Unity 6.0 لم يبقَ مدعومًا بأي تصحيحات أمنية/برمجية جديدة. اللعبة تعمل وتُبنى
+عليه اليوم (والـ APK الناتج يقبل المتطلبات الحالية لـ Google Play)، لكن
+الخطوة التالية المنطقية قبل أول نشر على المتجر هي **الترقية إلى 6.3 LTS
+(مدعوم حتى ديسمبر 2027)** — الترقية تتطلب فقط تغيير `ProjectVersion.txt` ثم
+إعادة البناء، لأن الكود لا يستخدم أي API متغير.
+

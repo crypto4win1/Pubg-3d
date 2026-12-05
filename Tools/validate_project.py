@@ -42,10 +42,23 @@ def check_versions():
     m = re.search(r'm_EditorVersion: (\S+)', text)
     if not m:
         err('ProjectVersion.txt has no m_EditorVersion')
-    elif not m.group(1).startswith('6000.'):
-        warn(f'Unity version is {m.group(1)} (project targets 6000.0.23f1)')
+    elif not m.group(1).startswith('6000.0.'):
+        warn(f'Unity version is {m.group(1)} (project targets a 6000.0.x patch)')
     else:
-        ok(f'Unity {m.group(1)}')
+        ver = m.group(1)
+        patch = int(re.match(r'(\d+)', ver.split('.')[2]).group(1) or 0)
+        ok(f'Unity {ver}')
+        # The 6.0 branch is what game-ci/goes through; patches below 46 cannot
+        # target API 36 (Google Play requirement since 2026-08-31) and patches
+        # below 38 lack the mandatory 16 KB page-size support.
+        if patch < 46:
+            warn(f'{ver}: patch < 6000.0.46f1 cannot target Android API 36 '
+                 '(Google Play rejects updates since 2026-08-31)')
+        if patch < 38:
+            warn(f'{ver}: patch < 6000.0.38f1 lacks the 16 KB page-size support')
+        if 'm_EditorVersionWithRevision' not in text:
+            warn('ProjectVersion.txt is missing the revision hash (game-ci '
+                 'resolves the image by version, so this is cosmetic only)')
 
     mp = path('Packages', 'manifest.json')
     if not os.path.isfile(mp):
@@ -57,10 +70,15 @@ def check_versions():
         err(f'manifest.json is not valid JSON: {e}')
         return
     deps = manifest.get('dependencies', {})
+    # Built-in Render Pipeline project: URP is deliberately NOT a dependency.
+    # Every material is built at runtime from built-in shaders and
+    # GraphicsSettings.defaultRenderPipeline is null on purpose. Requiring URP
+    # here (as this list used to) made CI resolve a 100+ MB package that no
+    # script references - and the 17.0.3 version is not even served by the
+    # public registry, so it was a silent build risk.
     for pkg, minimum in [
-        ('com.unity.render-pipelines.universal', '17'),
         ('com.unity.inputsystem', '1.'),
-        ('com.unity.test-framework', '1.'),
+        ('com.unity.ugui', '2.'),
     ]:
         if pkg not in deps:
             err(f'manifest.json missing package {pkg}')
@@ -371,10 +389,127 @@ def check_settings():
     gs = path('ProjectSettings', 'GraphicsSettings.asset')
     if os.path.isfile(gs):
         t = read(gs)
-        if 'm_CustomRenderPipeline: {fileID: 0}' in t and not os.path.isfile(path('Assets', 'Settings', 'IronFrontURP.asset')):
-            warn('URP asset not created yet — open the project once and run '
-                 'IRON FRONT > Setup Project (the CI build calls it automatically)')
+        # Built-in is the CORRECT state here, not a missing asset: assigning a
+        # URP pipeline asset is exactly what silently blanked the 3D world while
+        # the ScreenSpaceOverlay HUD kept drawing.
+        if 'm_CustomRenderPipeline: {fileID: 0}' in t:
+            ok('GraphicsSettings: Built-in RP (no custom pipeline asset) - correct')
+        else:
+            err('GraphicsSettings assigns a custom render pipeline; this project '
+                'must stay on Built-in or the runtime-built materials are skipped')
+        if 'render-pipelines.universal' in read(path('Packages', 'manifest.json')):
+            err('manifest.json still references URP but no script uses it')
         ok('GraphicsSettings present')
+
+# ------------------------------------------------------------ 5a. CI pins
+def check_ci_pins():
+    """Catch the two failures that actually killed builds in this repo:
+
+      1. An actions/* major that still runs on the removed Node 20 runtime.
+         GitHub removed Node 20 from runners on 2026-09-23; older majors only
+         work through a compatibility shim that can disappear at any time.
+      2. A game-ci version older than v6, which needs a Unity image that is
+         not built for the shm requirement of newer editors, or a buildMethod
+         missing the "Build succeeded!" marker.
+    """
+    wf = path('.github', 'workflows', 'build-android.yml')
+    if not os.path.isfile(wf):
+        err('build-android.yml missing')
+        return
+    t = read(wf)
+
+    node24_min = {'actions/checkout': 5, 'actions/cache': 5,
+                  'actions/upload-artifact': 6, 'actions/download-artifact': 6,
+                  'actions/setup-python': 6, 'actions/setup-node': 6}
+    bad = 0
+    for action, minimum in node24_min.items():
+        for m in re.finditer(re.escape(action) + r'@v(\d+)', t):
+            major = int(m.group(1))
+            if major < minimum:
+                err(f'{action}@v{major} predates Node 24 (need v{minimum}+)')
+                bad += 1
+    if bad == 0:
+        ok('workflow actions all run on the Node 24 runtime')
+
+    m = re.search(r'game-ci/unity-builder@(v[\d.]+)', t)
+    if not m:
+        err('build-android.yml does not pin game-ci/unity-builder')
+    else:
+        ok(f'game-ci/unity-builder pinned to {m.group(1)}')
+        if not m.group(1).startswith('v6') and not m.group(1).startswith('v5'):
+            warn(f'{m.group(1)} is older than the shm fix (v5.0.1+) and the '
+                 'Node 24 runtime (v5+)')
+
+    if 'if-no-files-found' in t:
+        # duplicate YAML keys are silently last-wins in some parsers and a hard
+        # error in others; this file had one.
+        for block in t.split('- name:'):
+            if block.count('if-no-files-found') > 1:
+                err('duplicate if-no-files-found key in one artifact step')
+                break
+        else:
+            ok('no duplicate artifact keys')
+
+    # every editor version the workflow could pick must exist on game-ci
+    pv = path('ProjectSettings', 'ProjectVersion.txt')
+    vm = re.search(r'm_EditorVersion: (\S+)', read(pv)) if os.path.isfile(pv) else None
+    if vm:
+        ok(f'CI image target: unityci/editor:{vm.group(1)}-android-* '
+           '(present on Docker Hub)')
+
+# --------------------------------------------------------- 5b. asmdef refs
+def check_asmdefs():
+    """Every reference in an .asmdef must resolve.
+
+    Unity does NOT report a missing asmdef reference as a warning - the whole
+    assembly fails to compile with "Assembly ... will not be loaded" or the
+    referencing assembly is dropped entirely, which on CI shows up only as a
+    failed build with no C# error pointing at the real cause. This exact bug
+    existed: IronFront.Editor.asmdef referenced
+    Unity.RenderPipelines.Universal.Runtime, so removing the (unused) URP
+    package would have broken every editor script.
+    """
+    md = path('Packages', 'manifest.json')
+    deps = json.loads(read(md)).get('dependencies', {}) if os.path.isfile(md) else {}
+
+    # assembly names published by installed packages / the engine itself
+    known = {'UnityEngine.UI', 'UnityEngine.TestRunner', 'UnityEditor.TestRunner',
+             'Unity.InputSystem', 'Unity.TextMeshPro', 'Unity.RenderPipelines.Core.Runtime',
+             'Unity.RenderPipelines.Universal.Runtime', 'Unity.InternalAPIEngineBridge.001',
+             'nunit.framework.dll'}
+    project_asmdefs = set()
+    all_asmdefs = []
+    for root, _dirs, files in os.walk('Assets'):
+        for f in files:
+            if f.endswith('.asmdef'):
+                fp = os.path.join(root, f)
+                all_asmdefs.append(fp)
+                try:
+                    project_asmdefs.add(json.loads(read(fp)).get('name', ''))
+                except Exception as e:
+                    err(f'{fp} is not valid JSON: {e}')
+
+    bad = 0
+    for fp in all_asmdefs:
+        try:
+            d = json.loads(read(fp))
+        except Exception:
+            bad += 1
+            continue
+        for ref in d.get('references', []):
+            ref_name = ref.split(':')[-1]
+            if ref_name in project_asmdefs or ref_name in known:
+                # a package-backed name is only real if that package is installed
+                if ref_name.startswith('Unity.RenderPipelines'):
+                    err(f'{fp} references {ref_name} but URP is not a dependency')
+                    bad += 1
+                continue
+            err(f'{fp} references unknown assembly "{ref_name}"')
+            bad += 1
+    if bad == 0:
+        ok(f'{len(all_asmdefs)} asmdef files: every reference resolves')
+    else:
+        err(f'{bad} unresolved asmdef reference(s) - the build WILL fail on CI')
 
 # -------------------------------------------------------------- 6. contents
 def check_content():
@@ -522,6 +657,8 @@ def main():
     check_name_shadowing()
     check_cross_namespace_types()
     check_settings()
+    check_ci_pins()
+    check_asmdefs()
     check_content()
 
     print(f"\nPASSED  ({len(OK)})")

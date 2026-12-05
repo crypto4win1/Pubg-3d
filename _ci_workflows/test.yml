@@ -28,13 +28,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Cache Library
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: Library
-          key: Library-Test-${{ hashFiles('Packages/manifest.json', 'ProjectSettings/**', 'Assets/**') }}
+          key: Library-Test-${{ hashFiles('Packages/**', 'ProjectSettings/**', 'Assets/**') }}
           restore-keys: |
             Library-Test-
             Library-Android-
@@ -54,7 +54,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unity-test-results
           path: test-results
