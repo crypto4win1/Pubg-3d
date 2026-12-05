@@ -59,9 +59,12 @@ namespace IronFront.Core
                     }
                     else
                     {
-                        // Built-in render pipeline (no SRP assigned): Standard is
-                        // the correct shader and is always present.
-                        _lit = Shader.Find("Standard");
+                        // Built-in pipeline. Prefer the project's own one-variant
+                        // shader: "Standard" carries 10,000+ variants and made
+                        // Android builds take hours. Fall back to Standard only
+                        // if the custom shader is somehow missing.
+                        _lit = Shader.Find("IronFront/VertexLit");
+                        if (_lit == null) _lit = Shader.Find("Standard");
                     }
                     // Last resort so a misconfigured pipeline still draws something.
                     if (_lit == null) _lit = Shader.Find("Sprites/Default");

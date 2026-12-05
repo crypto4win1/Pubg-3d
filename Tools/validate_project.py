@@ -417,6 +417,66 @@ def check_content():
     else:
         ok('build method prints the game-ci success marker')
 
+
+    # ---------------------------------------------------------- manifest modules
+    # A misspelled builtin module makes Unity's package resolver hard-fail:
+    # "Project has invalid dependencies: <name>: Package cannot be found".
+    # That killed a CI build after 4 minutes, so it is checked here.
+    VALID_MODULES = {
+        'ai','androidjni','animation','assetbundle','audio','cloth','director',
+        'imageconversion','imgui','jsonserialize','particlesystem','physics',
+        'physics2d','screencapture','subsystems','terrain','terrainphysics',
+        'tilemap','ui','uielements','umbra','unityanalytics','unitywebrequest',
+        'unitywebrequestassetbundle','unitywebrequestaudio','unitywebrequesttexture',
+        'unitywebrequestwww','vehicles','video','vr','wind','xr','nvidia',
+        'hierarchycore','accessibility',
+    }
+    try:
+        manifest = json.loads(read(path('Packages', 'manifest.json')))
+        deps = manifest.get('dependencies', {})
+        bad = []
+        for name in deps:
+            if name.startswith('com.unity.modules.'):
+                short = name[len('com.unity.modules.'):]
+                if short not in VALID_MODULES:
+                    bad.append(name)
+        if bad:
+            for b in bad:
+                err(f'manifest.json lists an unknown builtin module: {b} '
+                    f'(Unity fails with "Package cannot be found")')
+        else:
+            ok(f'{sum(1 for n in deps if n.startswith("com.unity.modules."))} builtin modules all valid')
+    except Exception as e:
+        err(f'manifest.json unreadable: {e}')
+
+    # ---------------------------------------------------------- API-shape guards
+    # These exact mistakes cost two CI builds. Each one is a hard CS error, so a
+    # cheap text check here saves a 20-minute round trip.
+    bad_patterns = [
+        (r'AI\.BotState\.', 'BotState is nested: use AI.BotController.BotState.'),
+        (r'NavMeshBuildMarkup\s*\{[^}]*useGeometry', 'NavMeshBuildMarkup has no useGeometry member.'),
+        (r'NavMeshBuildMarkup\.Navigable', 'NavMeshBuildMarkup has no Navigable member.'),
+        (r'NavMeshBuildSettings\.defaultSettings', 'Use NavMesh.GetSettingsByID(0) instead.'),
+    ]
+    hits = []
+    for root, _dirs, files in os.walk(path('Assets', 'Scripts')):
+        for f in files:
+            if not f.endswith('.cs'):
+                continue
+            fp = os.path.join(root, f)
+            text = read(fp)
+            # ignore comment lines: this file documents the old broken API
+            code = '\n'.join(l for l in text.splitlines()
+                              if not l.lstrip().startswith(('//', '*')))
+            for pat, why in bad_patterns:
+                if re.search(pat, code):
+                    hits.append(f'{os.path.relpath(fp, ROOT)}: {why}')
+    if hits:
+        for h in hits:
+            err(h)
+    else:
+        ok('known Unity API pitfalls: none present')
+
     apks = glob.glob(path('Build', '**', '*.apk'), recursive=True)
     if apks:
         warn(f'APK present in Build/: {[os.path.relpath(a, ROOT) for a in apks]} '

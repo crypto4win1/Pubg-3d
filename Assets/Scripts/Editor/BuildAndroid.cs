@@ -220,12 +220,21 @@ namespace IronFront.Editor
             }
             QualitySettings.SetQualityLevel(Mathf.Min(1, QualitySettings.count - 1), false);
 
+            // ONE graphics API only. Every additional API multiplies shader
+            // compilation work: two APIs means every shader variant is built
+            // twice. OpenGLES3 is the safe, universally supported choice on
+            // Android and is what this game was tuned against.
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[]
             {
-                GraphicsDeviceType.Vulkan,
                 GraphicsDeviceType.OpenGLES3
             });
+
+            // Optimize Mesh Data re-walks every mesh and every shader during
+            // the build. It is a documented cause of runaway build times
+            // (community reports: 1.5 hours -> 7 minutes with it switched off)
+            // and buys this project nothing.
+            PlayerSettings.stripUnusedMeshComponents = false;
 
             AssetDatabase.SaveAssets();
         }

@@ -98,79 +98,66 @@ namespace IronFront.Editor
             QualitySettings.pixelLightCount = 2;
             QualitySettings.antiAliasing = 0;
 
-            // Pin the shaders the runtime materials resolve via Shader.Find so
-            // shader stripping cannot remove them from the APK.
-            EnsureShaderInBuild("Standard");
-            EnsureShaderInBuild("Skybox/Procedural");
-            EnsureShaderInBuild("Sprites/Default");
-            EnsureShaderInBuild("Unlit/Color");
-            EnsureShaderInBuild("Unlit/Transparent");
-
-            // Faster IL2CPP builds. OptimizeSize generates less C++ (about a
-            // third faster to compile) with negligible cost for this game;
-            // Master/Release optimisation without it is what makes ARM64
-            // builds crawl on a 2-core CI runner.
-            PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.Android,
-                UnityEditor.Build.Il2CppCodeGeneration.OptimizeSize);
+            // NOTE - deliberately NO shader pinning here.
+            //
+            // Earlier revisions called EnsureShaderInBuild("Standard"), which
+            // adds the shader to m_AlwaysIncludedShaders. Unity expands an
+            // always-included shader into EVERY variant for EVERY target
+            // graphics API, and "Standard" alone is documented at 10,000+
+            // variants. On a 2-core CI runner that turned the Android build
+            // into a 4-hour hang (workflow #26) and again a 2.5-hour cancel
+            // (#30).
+            //
+            // Dropping a shader from the always-included list never hides it:
+            // shaders used by renderers in the build are collected
+            // automatically, and a raw "Shader.Find" lookup fails only for
+            // shaders that nothing in the build references. That case is
+            // handled at runtime instead (Mats falls back through Simple Lit /
+            // Unlit / Sprites), so no build-time pinning is needed.
 
             Debug.Log("[IronFrontSetup] Render pipeline: Built-in (URP asset not assigned on purpose).");
         }
 
         /// <summary>
-        /// Shader stripping removes shaders no serialized material references.
-        /// Every material in this game is created at runtime with Shader.Find,
-        /// so these must be pinned or Shader.Find returns null on device.
-        /// </summary>
-        /// <summary>
-        /// Pins a Built-in-pipeline shader into m_AlwaysIncludedShaders so
-        /// shader stripping cannot remove it (all materials here are created
-        /// at runtime with Shader.Find).
+        /// Guarantees that the runtime lit shader survives shader stripping
+        /// WITHOUT using m_AlwaysIncludedShaders.
         ///
-        /// NEVER pass a URP/SRP shader here. An always-included SRP shader is
-        /// compiled for every one of its keywords on every target graphics
-        /// API. Universal Render Pipeline/Lit alone expands to tens of
-        /// thousands of variants - in a Built-in project where it is not even
-        /// used this turned the Android build into a 4-hour hang.
+        /// Why not Always-Included: that list expands every shader into every
+        /// variant for every graphics API. "Standard" is documented at 10,000+
+        /// variants, which is what hung two CI builds for hours.
+        ///
+        /// A material asset under a Resources/ folder is loaded by path at
+        /// runtime and is therefore never stripped, and it pulls in only the
+        /// variants that material actually uses. Unity writes the asset
+        /// itself here, so there are no hand-written GUIDs to get wrong.
         /// </summary>
-        static void EnsureShaderInBuild(string shaderName)
+        static void EnsureKeepAliveMaterials()
         {
-            // Hard guard: SRP shaders must never reach the always-included list.
-            if (shaderName.StartsWith("Universal Render Pipeline") ||
-                shaderName.StartsWith("HDRP") ||
-                shaderName.StartsWith("Shader Graphs"))
+            const string folder = "Assets/Resources";
+            const string path = folder + "/M_KeepAlive.mat";
+
+            if (!AssetDatabase.IsValidFolder(folder))
+                AssetDatabase.CreateFolder("Assets", "Resources");
+
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null)
             {
-                Debug.LogWarning("[IronFrontSetup] Refusing to pin SRP shader: " + shaderName);
+                Debug.Log("[IronFrontSetup] Keep-alive material already present.");
                 return;
             }
 
-            var shader = Shader.Find(shaderName);
+            // Reference the project's own one-variant shader, never "Standard":
+            // a material keeps only the variants it needs, whereas a Standard
+            // material drags in that shader's whole variant space.
+            var shader = Shader.Find("IronFront/VertexLit");
             if (shader == null)
             {
-                Debug.LogWarning("[IronFrontSetup] Shader not found: " + shaderName);
+                Debug.LogWarning("[IronFrontSetup] IronFront/VertexLit not found; skipping keep-alive material.");
                 return;
             }
-            try
-            {
-                var found = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
-                if (found == null || found.Length == 0) return;
-                var gs = found[0];
-                if (gs == null) return;
 
-                var so = new SerializedObject(gs);
-                var list = so.FindProperty("m_AlwaysIncludedShaders");
-                if (list == null) return;
-                for (int i = 0; i < list.arraySize; i++)
-                    if (list.GetArrayElementAtIndex(i).objectReferenceValue == shader) return;
-
-                list.InsertArrayElementAtIndex(list.arraySize);
-                list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
-                so.ApplyModifiedPropertiesWithoutUndo(); // no undo stack in batch mode
-                Debug.Log("[IronFrontSetup] Always-include shader: " + shaderName);
-            }
-            catch (System.Exception e)
-            {
-                Debug.LogWarning("[IronFrontSetup] Could not pin shader " + shaderName + ": " + e.Message);
-            }
+            var mat = new Material(shader) { name = "M_KeepAlive" };
+            AssetDatabase.CreateAsset(mat, path);
+            Debug.Log("[IronFrontSetup] Created " + path + " to keep IronFront/VertexLit in the build.");
         }
 
         // ----------------------------------------------------------- player

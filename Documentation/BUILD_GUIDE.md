@@ -85,6 +85,26 @@ UNITY_PASSWORD = كلمة مرور الحساب (حروف/أرقام، بلا 2F
 
 ---
 
+## 2.1 إن رفعت الـ ZIP كما هو (GitHub لا يفكّ الضغط تلقائيًا)
+
+GitHub يخزّن أي ملف كما رفعته، ولا يفكّ ملفات ZIP. لذلك ترى `iron-pubg-3d.zip`
+في المستودع ولن يجد البناء مشروعه. الحل الأسرع من الهاتف — مهمة فك ضغط لمرة
+واحدة:
+
+1. في المستودع: **Add file → Create new file**.
+2. اسم الملف بالحرف (مع النقاط والشرطات): `.github/workflows/extract.yml`
+3. الصق محتوى `Tools/extract-zip-workflow.yml` كاملًا → **Commit changes**.
+4. **Actions → Extract project ZIP → Run workflow**.
+5. انتظر ~30 ثانية؛ المهمة تفك الـ ZIP في جذر المستودع، تحذف الـ ZIP،
+   وتحذف ملف المهمة نفسه، ثم ترفع كل شيء تلقائيًا.
+6. حدّث تبويب **Code**: يجب أن ترى `Assets` و `ProjectSettings` و `.github`.
+
+> هذا الملف مرفق داخل المشروع باسم `Tools/extract-zip-workflow.yml` — انسخ
+> محتواه فقط، ولا تضعه ضمن `.github/workflows` في نسخة الـ ZIP (وإن وضعته
+> فلن يضر: سيحذف نفسه بعد النجاح).
+
+---
+
 ## 3. إضافة الأسرار (Secrets)
 
 Repo → **Settings → Secrets and variables → Actions → New repository secret**
@@ -159,6 +179,8 @@ Checkout → فحص وجود الأسرار (ثوانٍ) → استرجاع ال
 | `2FA` / `challenge` | المصادقة الثنائية مفعّلة | أوقفها أو استخدم حساب CI مخصص |
 | `No free seats` | مقعد Personal عالق من تشغيل سابق | انتظر ~15 دقيقة أو شغّل مهمة الإرجاع |
 | `error CS....` | خطأ تجميع في الكود | اسم الملف والسطر مذكوران؛ صحّحهما وأعد التشغيل |
+| `Failed to resolve the latest game-ci CLI release: GitHub API returned 403` | خوادم GitHub تشترك في حد معدل API، فيفشل حلّ "latest" قبل بدء البناء | مثبَّت الآن `cliVersion: v0.1.77` في الـ workflow — لا حاجة لأي إجراء. لو ظهر مستقبلًا: حدّث الرقم إلى أحدث إصدار من github.com/game-ci/cli/releases |
+| `Unity rejected the account credentials, or wants a second factor` | 2FA مفعّل على حساب Unity، أو كلمة المرور فيها رموز | أوقف 2FA من id.unity.com، واضبط كلمة مرور بحروف وأرقام فقط، وحدّث سر `UNITY_PASSWORD` |
 | `ProjectSettings/ProjectVersion.txt not found` أو `projectPath` غير صحيح | رفعت مجلد `iron-pubg-3d` كاملًا داخل المستودع بدل محتوياته | إما انقل المحتويات إلى جذر المستودع، أو أضف في `build-android.yml` تحت `with:` السطر: `projectPath: iron-pubg-3d` |
 | تبويب Actions لا يُظهر **Build Android APK** | مجلد `.github/workflows` لم يُرفع (الهاتف يتجاهل المجلدات المخفية) | أضف الملف يدويًا: **Add file → Create new file** واسمه `.github/workflows/build-android.yml` ثم الصق محتواه |
 | `Exceeded the 240 minute timeout` | أول استيراد بطيء | أعد التشغيل — الكاش يجعل الثاني أسرع |

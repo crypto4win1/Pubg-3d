@@ -61,7 +61,13 @@ namespace IronFront.Editor
             }
 
             // Confirm the shaders the runtime resolves actually exist here.
-            string[] required = { "Standard", "Skybox/Procedural", "Sprites/Default", "Unlit/Color" };
+            // IronFront/VertexLit is the project's own one-variant shader; the
+            // others are cheap built-ins used for UI and sky.
+            string[] required =
+            {
+                "IronFront/VertexLit", "Standard", "Skybox/Procedural",
+                "Sprites/Default", "Unlit/Color"
+            };
             bool ok = true;
             foreach (var name in required)
             {
