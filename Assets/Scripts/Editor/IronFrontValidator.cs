@@ -48,17 +48,31 @@ namespace IronFront.Editor
 
         static bool CheckPipeline()
         {
+            // The game is built on the Built-in Render Pipeline: every runtime
+            // material comes from Mats.cs with built-in shaders. An assigned
+            // URP asset would hide all of them (black world, working HUD).
             var pipeline = GraphicsSettings.currentRenderPipeline;
-            if (pipeline == null)
+            if (pipeline != null)
             {
-                Debug.LogError("[Validator] No render pipeline assigned. Run IRON FRONT -> Setup Project.");
+                Debug.LogError("[Validator] A scriptable render pipeline is assigned (" +
+                               pipeline.GetType().Name + "). This build targets the Built-in " +
+                               "pipeline - clear GraphicsSettings.defaultRenderPipeline.");
                 return false;
             }
-            if (!(pipeline is UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset))
-                Debug.LogWarning("[Validator] Render pipeline is not URP: " + pipeline.GetType().Name);
-            else
-                Debug.Log("[Validator] URP active.");
-            return true;
+
+            // Confirm the shaders the runtime resolves actually exist here.
+            string[] required = { "Standard", "Skybox/Procedural", "Sprites/Default", "Unlit/Color" };
+            bool ok = true;
+            foreach (var name in required)
+            {
+                if (Shader.Find(name) == null)
+                {
+                    Debug.LogError("[Validator] Required shader missing: " + name);
+                    ok = false;
+                }
+            }
+            if (ok) Debug.Log("[Validator] Built-in pipeline active, required shaders present.");
+            return ok;
         }
 
         static bool CheckAndroid()

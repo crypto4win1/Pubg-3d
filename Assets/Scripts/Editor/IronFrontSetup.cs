@@ -5,13 +5,12 @@ using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 namespace IronFront.Editor
 {
     /// <summary>
     /// One-click project setup (menu: IRON FRONT).
-    ///  - Setup Project: URP pipeline asset, Android IL2CPP/ARM64, quality tiers.
+    ///  - Setup Project: Built-in render pipeline, Android IL2CPP/ARM64, quality tiers.
     ///  - Build All Scenes: regenerates Bootstrap / MainMenu / Game as tiny
     ///    scenes with a single bootstrap component (everything else is built
     ///    at runtime, so scenes never go stale).
@@ -20,19 +19,15 @@ namespace IronFront.Editor
     /// </summary>
     public static class IronFrontSetup
     {
-        const string SettingsFolder = "Assets/Settings";
-        const string PipelinePath = "Assets/Settings/IronFrontURP.asset";
-        const string RendererPath = "Assets/Settings/IronFrontRenderer.asset";
-
         [MenuItem("IRON FRONT/Setup Project (First Run)", priority = 1)]
         public static void SetupProject()
         {
-            ConfigureUrp();
+            ConfigureRenderPipeline();
             ConfigurePlayer();
             if (ScenesExist()) ConfigureScenes();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("[IronFrontSetup] Project configured: URP, Android ARM64/IL2CPP, scenes.");
+            Debug.Log("[IronFrontSetup] Project configured: Built-in pipeline, Android ARM64/IL2CPP, scenes.");
 
             // The serialized assets above only reach disk after a refresh.
             // In batch mode the build method re-applies runtime-only settings
@@ -79,34 +74,78 @@ namespace IronFront.Editor
         }
 
         // -------------------------------------------------------------- URP
-        static void ConfigureUrp()
+        static void ConfigureRenderPipeline()
         {
-            Directory.CreateDirectory(SettingsFolder);
-            // Unity tracks assets by GUID, not by filesystem path; without this
-            // the first CreateAsset in a fresh project silently fails.
-            if (!AssetDatabase.IsValidFolder(SettingsFolder))
-                AssetDatabase.CreateFolder("Assets", "Settings");
+            // ---------------------------------------------------------------
+            // IMPORTANT - do NOT assign the URP asset here.
+            //
+            // Every material in this game is created at runtime in Mats.cs with
+            // built-in shaders ("Standard"), and there is no URP-specific code
+            // in any runtime script. Under URP those materials are silently
+            // skipped by the renderer, which produced a black 3D world with a
+            // fully working HUD on device.
+            //
+            // The project therefore builds on the Built-in Render Pipeline. The
+            // URP asset is still generated (harmless, and lets a future URP
+            // port enable it deliberately) but it is explicitly NOT assigned.
+            // ---------------------------------------------------------------
+            GraphicsSettings.defaultRenderPipeline = null;
+            QualitySettings.renderPipeline = null;
 
-            var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PipelinePath);
-            if (pipeline == null)
+            // Built-in pipeline mobile defaults.
+            QualitySettings.shadows = ShadowQuality.HardOnly;
+            QualitySettings.shadowDistance = 45f;
+            QualitySettings.pixelLightCount = 2;
+            QualitySettings.antiAliasing = 0;
+
+            // Pin the shaders the runtime materials resolve via Shader.Find so
+            // shader stripping cannot remove them from the APK.
+            EnsureShaderInBuild("Standard");
+            EnsureShaderInBuild("Skybox/Procedural");
+            EnsureShaderInBuild("Sprites/Default");
+            EnsureShaderInBuild("Unlit/Color");
+            EnsureShaderInBuild("Unlit/Transparent");
+            EnsureShaderInBuild("Universal Render Pipeline/Lit");
+
+            Debug.Log("[IronFrontSetup] Render pipeline: Built-in (URP asset not assigned on purpose).");
+        }
+
+        /// <summary>
+        /// Shader stripping removes shaders no serialized material references.
+        /// Every material in this game is created at runtime with Shader.Find,
+        /// so these must be pinned or Shader.Find returns null on device.
+        /// </summary>
+        static void EnsureShaderInBuild(string shaderName)
+        {
+            var shader = Shader.Find(shaderName);
+            if (shader == null)
             {
-                var rendererData = ScriptableObject.CreateInstance<UniversalRendererData>();
-                AssetDatabase.CreateAsset(rendererData, RendererPath);
-                pipeline = UniversalRenderPipelineAsset.Create(rendererData);
-                AssetDatabase.CreateAsset(pipeline, PipelinePath);
+                Debug.LogWarning("[IronFrontSetup] Shader not found: " + shaderName);
+                return;
             }
+            try
+            {
+                var found = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+                if (found == null || found.Length == 0) return;
+                var gs = found[0];
+                if (gs == null) return;
 
-            GraphicsSettings.defaultRenderPipeline = pipeline;
-            QualitySettings.renderPipeline = pipeline;
+                var so = new SerializedObject(gs);
+                var list = so.FindProperty("m_AlwaysIncludedShaders");
+                if (list == null) return;
+                for (int i = 0; i < list.arraySize; i++)
+                    if (list.GetArrayElementAtIndex(i).objectReferenceValue == shader) return;
 
-            // Mobile-friendly defaults: no HDR/MSAA, one shadow cascade.
-            pipeline.supportsHDR = false;
-            pipeline.msaaSampleCount = 1;
-            pipeline.shadowDistance = 45f;
-            pipeline.shadowCascadeCount = 1;
-            pipeline.supportsCameraDepthTexture = false;
-            pipeline.supportsCameraOpaqueTexture = false;
-            EditorUtility.SetDirty(pipeline);
+                list.InsertArrayElementAtIndex(list.arraySize);
+                list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = shader;
+                so.ApplyModifiedProperties();
+                AssetDatabase.SaveAssets();
+                Debug.Log("[IronFrontSetup] Always-include shader: " + shaderName);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[IronFrontSetup] Could not pin shader " + shaderName + ": " + e.Message);
+            }
         }
 
         // ----------------------------------------------------------- player
