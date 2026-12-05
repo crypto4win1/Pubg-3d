@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>IRON FRONT 3D — Systems Prototype</title>
+<style>
+  :root{
+    --bg:#0b0f11;--panel:#141a1d;--line:#263136;--text:#e8efec;--dim:#8b9a96;
+    --accent:#f28c26;--danger:#d94a3a;--ok:#4cbf6a;--info:#3f9ad9;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #app{position:fixed;inset:0;display:flex;flex-direction:column}
+  #hud3d{flex:1;position:relative;overflow:hidden;background:
+    radial-gradient(120% 80% at 50% 0%,#16222a 0%,#0a1013 60%,#070a0c 100%)}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .badge{position:absolute;top:10px;left:12px;font-size:11px;letter-spacing:.14em;
+    color:var(--dim);text-transform:uppercase;z-index:5}
+  .badge b{color:var(--accent)}
+  #lblTop{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+    background:#000a;border:1px solid var(--line);border-radius:6px;padding:5px 12px;
+    font-size:12px;letter-spacing:.08em;z-index:6;white-space:nowrap}
+  #lblTop.zone{border-color:var(--info);color:#bfe4ff}
+  #fps{position:absolute;top:10px;right:12px;font-size:11px;color:var(--dim);z-index:5}
+  .pad{position:absolute;bottom:18px;z-index:5;user-select:none}
+  #stick{left:18px;width:132px;height:132px}
+  #ring{position:absolute;inset:0;border:2px solid #ffffff22;border-radius:50%;
+    background:#ffffff08}
+  #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;
+    border-radius:50%;background:#ffffff2e;border:2px solid #ffffff44;
+    transition:background .1s}
+  #btns{right:16px;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+  .abtn{width:64px;height:64px;border-radius:50%;border:1px solid #ffffff2c;
+    background:#ffffff14;color:var(--text);font:600 11px/1 inherit;letter-spacing:.06em;
+    display:flex;align-items:center;justify-content:center;cursor:pointer}
+  .abtn:active,.abtn.on{background:var(--accent);border-color:var(--accent);color:#111}
+  .abtn.fire{width:84px;height:84px;background:#d94a3a33;border-color:#d94a3a66;font-size:13px}
+  .abtn.fire:active{background:var(--danger);color:#fff}
+  .row{display:flex;gap:10px}
+  #statTop{position:absolute;top:40px;left:12px;display:flex;flex-direction:column;gap:4px;
+    font-size:12px;z-index:5;color:var(--text)}
+  #hpWrap{width:180px;height:10px;background:#0009;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+  #hpBar{height:100%;width:100%;background:var(--ok);transition:width .2s}
+  #kill{position:absolute;top:40px;right:12px;font-size:12px;color:var(--accent);
+    text-align:right;z-index:5;max-width:42%;line-height:1.5}
+  #banner{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);
+    background:#000c;border:1px solid var(--accent);border-radius:10px;
+    padding:12px 20px;text-align:center;font-size:13px;z-index:9;display:none;
+    letter-spacing:.06em;line-height:1.6}
+  #banner button{margin-top:10px;background:var(--accent);color:#111;border:0;
+    padding:8px 18px;border-radius:6px;font:600 12px inherit;letter-spacing:.08em}
+  #panel{background:var(--panel);border-top:1px solid var(--line);padding:8px 10px;
+    display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+  #tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+  #tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;padding:6px 12px;border:1px solid var(--line);border-radius:6px;
+    background:#ffffff08;color:var(--dim);font:600 11px inherit;letter-spacing:.06em;cursor:pointer}
+  .tab.on{background:var(--accent);border-color:var(--accent);color:#111}
+  #log{margin:0;padding:6px 8px;background:#0a0e10;border:1px solid var(--line);
+    border-radius:6px;height:64px;overflow:auto;font-size:11px;line-height:1.5;color:var(--dim)}
+  #log b{color:var(--text)} #log i{color:var(--ok);font-style:normal}
+  #mapWrap{position:absolute;inset:0;display:none;background:#000d;z-index:8;padding:40px 22px 22px}
+  #mapWrap canvas{position:static;width:100%;height:100%;border:1px solid var(--line);border-radius:8px}
+  #mapWrap .x{position:absolute;top:10px;right:12px;background:#fff2;border:0;color:#fff;
+    padding:6px 12px;border-radius:6px;font:600 11px inherit}
+  #invWrap,#setWrap{position:absolute;inset:0;display:none;background:#000d;z-index:8;
+    padding:44px 20px 20px;overflow:auto}
+  .sheet{max-width:520px;margin:0 auto;background:var(--panel);border:1px solid var(--line);
+    border-radius:10px;padding:14px}
+  .sheet h3{margin:0 0 10px;font-size:12px;letter-spacing:.14em;color:var(--accent)}
+  .item{display:flex;justify-content:space-between;padding:7px 4px;border-bottom:1px solid #ffffff0d;
+    font-size:12px}
+  .item span:last-child{color:var(--dim)}
+  .srow{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:8px 2px;font-size:12px;border-bottom:1px solid #ffffff0d}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  .xbtn{position:absolute;top:10px;right:12px;background:#fff2;border:0;color:#fff;
+    padding:6px 12px;border-radius:6px;font:600 11px inherit;z-index:9}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud3d">
+    <canvas id="c3d"></canvas>
+    <div class="badge">IRON FRONT <b>3D</b> · PROTO</div>
+    <div id="lblTop">PHASE 1/7 · ZONE SHRINKING</div>
+    <div id="fps">— FPS</div>
+    <div id="statTop">
+      <div id="hpWrap"><div id="hpBar"></div></div>
+      <div id="alive">ALIVE 50</div>
+      <div id="ammo">30 / 90</div>
+    </div>
+    <div id="kill"></div>
+    <div id="stick" class="pad"><div id="ring"></div><div id="knob"></div></div>
+    <div id="btns" class="pad">
+      <div class="row"><button class="abtn fire" id="bFire">FIRE</button></div>
+      <div class="row">
+        <button class="abtn" id="bAim">AIM</button>
+        <button class="abtn" id="bJump">JUMP</button>
+      </div>
+      <div class="row">
+        <button class="abtn" id="bReload">RLD</button>
+        <button class="abtn" id="bHeal">HEAL</button>
+      </div>
+    </div>
+    <div id="banner"></div>
+    <div id="mapWrap"><button class="x" data-close>CLOSE</button><canvas id="cMap"></canvas></div>
+    <div id="invWrap"><button class="xbtn" data-close>CLOSE</button><div class="sheet" id="invSheet"></div></div>
+    <div id="setWrap"><button class="xbtn" data-close>CLOSE</button><div class="sheet" id="setSheet"></div></div>
+  </div>
+  <div id="panel">
+    <div id="tabs">
+      <button class="tab on" data-tab="loot">LOOT</button>
+      <button class="tab" data-tab="combat">COMBAT</button>
+      <button class="tab" data-tab="bots">BOTS</button>
+      <button class="tab" data-tab="zone">ZONE</button>
+      <button class="tab" data-tab="drop">AIR DROP</button>
+      <button class="tab" data-tab="stages">STAGES</button>
+      <button class="tab" data-tab="map">MAP</button>
+      <button class="tab" data-tab="inv">BAG</button>
+      <button class="tab" data-tab="settings">SET</button>
+    </div>
+    <pre id="log"></pre>
+  </div>
+</div>
+<script>
+'use strict';
+/* =====================================================================
+   IRON FRONT 3D — browser prototype.
+   Implements the SAME rules as the Unity C# systems so the design can be
+   verified on a phone before the APK exists:
+     • Inventory capacity rejection  (Unity: Inventory.cs)
+     • Weapon damage falloff         (Unity: WeaponData.DamageAt)
+     • Safe zone 7 phases            (Unity: SafeZone.cs radii/waits/dps)
+     • Battle royale to last alive   (Unity: MatchManager.cs)
+     • 60 stages objectives          (Unity: ChapterManager.cs)
+     • Day/night + night vision      (Unity: DayNightCycle / NightVision)
+   Not a substitute for the Unity build — a rules sandbox.
+   ===================================================================== */
+
+/* ---------------- shared rule data (mirrors C#) ---------------- */
+const ZONE_PHASES = {
+  radii:  [700,520,380,260,170,100,45],
+  wait:   [45,40,35,30,25,20,15],
+  shrink: [30,28,25,22,18,15,12],
+  dps:    [1,2,3,5,7,10,15]
+};
+const WEAPONS = {
+  'Kestrel AR':  {dmg:26, range:300, falloffStart:75,  falloffEnd:270, minFactor:.45, mag:30, reserve:90},
+  'Viper SMG':   {dmg:18, range:160, falloffStart:40,  falloffEnd:144, minFactor:.45, mag:35, reserve:105},
+  'Longshot SR': {dmg:85, range:600, falloffStart:150, falloffEnd:540, minFactor:.45, mag:5,  reserve:15},
+  'Breacher SG': {dmg:70, range:60,  falloffStart:15,  falloffEnd:54,  minFactor:.45, mag:6,  reserve:18},
+  'Makarov PT':  {dmg:20, range:120, falloffStart:30,  falloffEnd:108, minFactor:.45, mag:12, reserve:36},
+  'Bastion LMG': {dmg:28, range:350, falloffStart:87,  falloffEnd:315, minFactor:.45, mag:75, reserve:225}
+};
+function damageAt(w, dist){
+  if (dist <= w.falloffStart) return w.dmg;
+  if (dist >= w.falloffEnd) return w.dmg * w.minFactor;
+  const t = (dist - w.falloffStart) / (w.falloffEnd - w.falloffStart);
+  return w.dmg * (1 - t * (1 - w.minFactor));
+}
+
+/* ---------------- state ---------------- */
+const S = {
+  alive: 50, kills: 0, hp: 100, maxHp: 100, placement: 0, over: false,
+  weapon: 'Kestrel AR', mag: 30, reserve: 90, grenades: 2,
+  armor: 0, helmet: 0, bagUsed: 0, bagCap: 200, items: [],
+  zonePhase: 0, zoneTimer: 0, zoneRadius: 900, zoneCenter: {x:0,z:0},
+  time: 0, dayHour: 17.5, nightVision: false,
+  stage: 1, stageDone: [], xp: 0, level: 1,
+  drops: 0, nextDrop: 35, targetX: 0, targetZ: 0, killsByWeapon: {}
+};
+const BOT_NAMES = ['REAPER','VIPER','GHOST','HAVOC','ONYX','RAVEN','FROST','TALON','SABLE','WRAITH'];
+
+/* ---------------- logging ---------------- */
+const logEl = document.getElementById('log');
+function log(msg){
+  const t = (S.time).toFixed(1).padStart(5,' ');
+  logEl.innerHTML += `<b>${t}</b>  ${msg}\n`;
+  logEl.scrollTop = logEl.scrollHeight;
+  if (logEl.innerHTML.split('\n').length > 120)
+    logEl.innerHTML = logEl.innerHTML.split('\n').slice(-80).join('\n');
+}
+
+/* ---------------- inventory / loot ---------------- */
+const LOOT = [
+  {id:'medkit', name:'Medkit', type:'Medkit', space:12, heal:75},
+  {id:'bandage', name:'Bandage', type:'Bandage', space:4, heal:15},
+  {id:'vest', name:'Heavy Vest', type:'Vest', space:34, armor:.4},
+  {id:'helmet', name:'Assault Helmet', type:'Helmet', space:24, armor:.3},
+  {id:'ammo556', name:'5.56mm Ammo', type:'Ammo', space:4, ammo:60},
+  {id:'ammo762', name:'7.62mm Ammo', type:'Ammo', space:3, ammo:20},
+  {id:'frag', name:'Frag Grenade', type:'Grenade', space:8, grenades:2},
+  {id:'backpack', name:'Field Backpack', type:'Backpack', space:6},
+];
+function tryAdd(item){
+  if (S.bagUsed + item.space > S.bagCap){
+    log(`<i style="color:#d94a3a">Backpack full</i> — rejected <b>${item.name}</b> (${S.bagUsed}+${item.space} > ${S.bagCap})`);
+    return false;
+  }
+  S.items.push({...item});
+  S.bagUsed += item.space;
+  log(`Picked up <b>${item.name}</b> · backpack ${S.bagUsed}/${S.bagCap}`);
+  renderBag();
+  return true;
+}
+function useHeal(){
+  const meds = S.items.filter(i => i.heal);
+  if (!meds.length){ log('No medical items in the backpack.'); return; }
+  meds.sort((a,b) => b.heal - a.heal);
+  const best = meds[0];
+  const before = S.hp;
+  S.hp = Math.min(S.maxHp, S.hp + best.heal);
+  S.items.splice(S.items.indexOf(best),1);
+  S.bagUsed -= best.space;
+  log(`Used <b>${best.name}</b> · HP ${before.toFixed(0)} → ${S.hp.toFixed(0)}`);
+  renderBag(); syncHUD();
+}
+function actionLoot(){
+  const item = LOOT[Math.floor(Math.random()*LOOT.length)];
+  if (item.type === 'Vest'){ S.armor = Math.max(S.armor, item.armor); log(`Equipped <b>${item.name}</b> · damage reduction ${(S.armor*100)|0}%`); return; }
+  if (item.type === 'Helmet'){ S.helmet = Math.max(S.helmet, item.armor); log(`Equipped <b>${item.name}</b> · head reduction ${(S.helmet*100)|0}%`); return; }
+  if (item.type === 'Ammo'){ S.reserve += item.ammo; log(`+<b>${item.ammo}</b> reserve ammo (${item.name})`); syncHUD(); return; }
+  if (item.type === 'Grenade'){ S.grenades += item.grenades; log(`+<b>${item.grenades}</b> grenades (total ${S.grenades})`); return; }
+  if (item.type === 'Backpack'){ S.bagCap = 300; log('Backpack upgraded · capacity <b>300</b>'); return; }
+  tryAdd(item);
+}
+
+/* ---------------- combat ---------------- */
+function fire(){
+  if (S.over) return;
+  const w = WEAPONS[S.weapon];
+  if (S.mag <= 0){ reload(); return; }
+  if (!S.alive || S.alive <= 1){ log('Nothing left to shoot.'); return; }
+  S.mag--;
+  const dist = 8 + Math.random()*140;
+  const raw = damageAt(w, dist);
+  const isHead = Math.random() < .18;
+  const zone = isHead ? 2 : 1;
+  const armorScale = 1 - (isHead ? S.helmet : S.armor) * (isHead ? 1 : .8);
+  const dealt = raw * (isHead ? 2 : 1) * (Math.random() < .3 ? 1 : 0) * armorScale;
+  // 30% of shots miss in this sandbox (spread simulation)
+  if (dealt > 0){
+    log(`Hit at ${dist.toFixed(0)}m · <b>${raw.toFixed(1)}</b> base${isHead?' · HEADSHOT':''} · dealt ${dealt.toFixed(1)}`);
+  } else {
+    log(`Shot at ${dist.toFixed(0)}m · miss (spread)`);
+  }
+  // A kill happens when a bot's HP pool drops — sandbox odds per hit.
+  if (dealt > 0 && Math.random() < .22) killBot(isHead ? 'headshot' : 'body');
+  S.killsByWeapon[S.weapon] = S.killsByWeapon[S.weapon] || 0;
+  syncHUD();
+}
+function killBot(cause){
+  if (S.alive <= 1) return;
+  S.alive--; S.kills++;
+  S.killsByWeapon[S.weapon]++;
+  const victim = BOT_NAMES[Math.floor(Math.random()*BOT_NAMES.length)] + '_' + (Math.floor(Math.random()*90)+10);
+  showKill(`YOU ☠ ${victim}`, `${cause} · ${S.weapon}`);
+  log(`<i>Eliminated ${victim}</i> (${cause}) · ALIVE <b>${S.alive}</b>`);
+  if (S.alive <= 1) endMatch(true);
+  syncHUD();
+}
+function reload(){
+  const w = WEAPONS[S.weapon];
+  const need = w.mag - S.mag;
+  const take = Math.min(need, S.reserve);
+  if (take <= 0){ log('No reserve ammo.'); return; }
+  S.mag += take; S.reserve -= take;
+  log(`Reloaded ${S.weapon} · ${S.mag}/${S.reserve}`);
+  syncHUD();
+}
+function takeDamage(amount, why){
+  const scaled = amount * (1 - S.armor * .8);
+  S.hp = Math.max(0, S.hp - scaled);
+  syncHUD();
+  log(`Took <b>${scaled.toFixed(1)}</b> damage (${why}) · HP ${S.hp.toFixed(0)}`);
+  if (S.hp <= 0 && !S.over){ S.placement = S.alive; endMatch(false); }
+}
+function toggleAim(){
+  document.getElementById('bAim').classList.toggle('on');
+  log(`Aim ${document.getElementById('bAim').classList.contains('on')?'ON':'OFF'} · zoom toggle (matches PlayerCamera.zoomed)`);
+}
+function throwGrenade(){
+  if (S.grenades <= 0){ log('No grenades.'); return; }
+  S.grenades--;
+  log(`Grenade thrown · fuse 2.5s · radius 6m · 90 dmg · left ${S.grenades}`);
+  setTimeout(() => {
+    if (S.over) return;
+    const hit = Math.random() < .5;
+    log(hit ? `<i>Explosion hit!</i> (radius damage applied)` : 'Explosion · no target in radius');
+    if (hit && Math.random() < .35) killBot('grenade');
+  }, 2500);
+}
+
+/* ---------------- bots ---------------- */
+let botTick = 0;
+function botThink(){
+  if (S.over || S.alive <= 1) return;
+  botTick++;
+  const thinking = Math.min(49, Math.ceil(S.alive * .5));
+  if (botTick % 3 === 0){
+    const loser = BOT_NAMES[Math.floor(Math.random()*BOT_NAMES.length)] + '_' + (Math.floor(Math.random()*90)+10);
+    if (S.alive > 2){ S.alive--; showKill(`BOT ☠ ${loser}`, 'bot vs bot'); }
+  }
+  if (Math.random() < .12){
+    takeDamage(6 + Math.random()*14, 'bot fire');
+  }
+  if (S.alive <= 1 && !S.over) endMatch(true);
+  syncHUD();
+  if (botTick % 4 === 0) log(`AI tick · ${thinking} bots staggered-thinking (near 10 Hz / far 4 Hz)`);
+}
+
+/* ---------------- zone ---------------- */
+function zoneTick(){
+  if (S.over) return;
+  S.zoneTimer++;
+  const ph = S.zonePhase;
+  if (ph < 7){
+    const total = ZONE_PHASES.wait[ph] + ZONE_PHASES.shrink[ph];
+    if (S.zoneTimer >= total){
+      S.zonePhase++;
+      S.zoneTimer = 0;
+      if (S.zonePhase < 7){
+        S.zoneRadius = ZONE_PHASES.radii[S.zonePhase];
+        const spread = Math.max(0,(S.zoneRadius*1.4 - S.zoneRadius)) * .25;
+        S.zoneCenter = {
+          x: Math.max(-1200 + S.zoneRadius + 30, Math.min(1200 - S.zoneRadius - 30, S.zoneCenter.x + (Math.random()-.5)*spread)),
+          z: Math.max(-800 + S.zoneRadius + 30, Math.min(800 - S.zoneRadius - 30, S.zoneCenter.z + (Math.random()-.5)*spread))
+        };
+        document.getElementById('lblTop').textContent = `PHASE ${S.zonePhase+1}/7 · target radius ${S.zoneRadius|0}m`;
+        document.getElementById('lblTop').classList.add('zone');
+        log(`<i>Zone phase ${S.zonePhase+1}</i> · target radius <b>${S.zoneRadius|0}m</b> · ${ZONE_PHASES.wait[S.zonePhase]}s wait then ${ZONE_PHASES.shrink[S.zonePhase]}s shrink`);
+      } else {
+        document.getElementById('lblTop').textContent = 'FINAL ZONE · 45m';
+        log('<i>Final zone reached (45 m)</i>');
+      }
+    }
+  }
+  // outside-zone damage every 2 s, like SafeZone.ApplyOutsideDamage (2 Hz)
+  if (S.zoneTimer % 2 === 0 && S.zonePhase > 0){
+    takeDamage(ZONE_PHASES.dps[Math.max(0,S.zonePhase-1)] * 2, `outside zone phase ${S.zonePhase}`);
+  }
+  renderMapDirty();
+}
+
+/* ---------------- air drop ---------------- */
+function airDrop(){
+  if (S.over) return;
+  S.drops++;
+  const r = S.zoneRadius * .45;
+  const a = Math.random()*Math.PI*2;
+  S.targetX = S.zoneCenter.x + Math.cos(a)*r;
+  S.targetZ = S.zoneCenter.z + Math.sin(a)*r;
+  log(`<i>Air drop ${S.drops}/4</i> · target (${S.targetX|0}, ${S.targetZ|0}) · rare loot: Longshot SR / Medkit / Heavy Vest`);
+  setTimeout(() => {
+    if (S.over) return;
+    log('Air drop landed · crate openable (4 m range)');
+    const rare = ['Longshot SR','Medkit','Heavy Vest'];
+    rare.forEach(r => log(`  crate loot: <b>${r}</b>`));
+    S.reserve += 20;
+    syncHUD();
+  }, 6000);
+}
+
+/* ---------------- stages ---------------- */
+function buildStages(){
+  const out = [];
+  for (let ch = 0; ch < 3; ch++){
+    for (let i = 0; i < 20; i++){
+      const idx = ch*20 + i;
+      const type = ['Kills','Survival','Loot','Placement'][idx % 4];
+      const target = 2 + Math.floor(i/4) + ch*2;
+      out.push({idx: idx+1, chapter: ch+1, type, target, xp: 50 + i*10 + ch*40, diff: (1 + ch*.5 + i*.05).toFixed(2)});
+    }
+  }
+  return out;
+}
+const STAGES = buildStages();
+function stageObjectiveDone(){
+  const s = STAGES[S.stage-1];
+  if (!s) return false;
+  switch (s.type){
+    case 'Kills': return S.kills >= s.target;
+    case 'Survival': return S.over && S.placement === 1;
+    case 'Loot': return S.items.length >= s.target;
+    case 'Placement': return S.placement > 0 && S.placement <= Math.max(1, 20 - s.target);
+  }
+  return false;
+}
+function completeStageIfDone(){
+  const s = STAGES[S.stage-1];
+  if (!s || S.stageDone.includes(s.idx) || !stageObjectiveDone()) return;
+  S.stageDone.push(s.idx);
+  S.xp += s.xp;
+  const need = () => 100 + (S.level-1)*50;
+  while (S.xp >= need()){ S.xp -= need(); S.level++; }
+  log(`<i>STAGE ${s.idx} COMPLETE</i> · +${s.xp} XP · LV ${S.level} · XP ${S.xp}`);
+}
+
+/* ---------------- match end ---------------- */
+function endMatch(won){
+  if (S.over) return;
+  S.over = true;
+  if (won){ S.placement = 1; }
+  const xp = won ? 150 : 40 + S.kills*10;
+  S.xp += xp;
+  const need = () => 100 + (S.level-1)*50;
+  while (S.xp >= need()){ S.xp -= need(); S.level++; }
+  completeStageIfDone();
+
+  const banner = document.getElementById('banner');
+  banner.style.display = 'block';
+  banner.innerHTML = `
+    <div style="font-size:20px;color:${won?'var(--accent)':'var(--danger)'};letter-spacing:.12em">
+      ${won?'WINNER WINNER!':'ELIMINATED'}</div>
+    <div style="margin-top:8px;color:var(--dim)">PLACEMENT #${won?1:S.placement} / 50 · KILLS ${S.kills} · XP +${xp}</div>
+    <div style="margin-top:4px;font-size:11px;color:var(--dim)">LV ${S.level} · XP ${S.xp} · stage ${S.stage}${S.stageDone.includes(S.stage)?' ✔':''}</div>
+    <button onclick="restart()">PLAY AGAIN</button>`;
+  log(`<i>Match ended</i> · ${won?'WIN':'#'+S.placement} · kills ${S.kills} · +${xp} XP`);
+}
+function restart(){
+  S.alive = 50; S.kills = 0; S.hp = 100; S.over = false; S.placement = 0;
+  S.mag = WEAPONS[S.weapon].mag; S.reserve = WEAPONS[S.weapon].reserve;
+  S.items = []; S.bagUsed = 0; S.armor = 0; S.helmet = 0; S.grenades = 2;
+  S.zonePhase = 0; S.zoneTimer = 0; S.zoneRadius = 900; S.zoneCenter = {x:0,z:0};
+  S.drops = 0; S.time = 0; S.killsByWeapon = {};
+  document.getElementById('banner').style.display = 'none';
+  document.getElementById('kill').textContent = '';
+  document.getElementById('lblTop').textContent = 'PHASE 1/7 · ZONE SHRINKING';
+  log('<i>New match</i> · 50 fighters · plane crossing map');
+  syncHUD(); renderBag();
+}
+
+/* ---------------- HUD ---------------- */
+function syncHUD(){
+  document.getElementById('alive').textContent = `ALIVE ${S.alive} · LV ${S.level}`;
+  document.getElementById('ammo').textContent = `${S.mag} / ${S.reserve}`;
+  const pct = Math.max(0, S.hp) / S.maxHp * 100;
+  const bar = document.getElementById('hpBar');
+  bar.style.width = pct + '%';
+  bar.style.background = pct < 30 ? 'var(--danger)' : pct < 60 ? '#d9a93a' : 'var(--ok)';
+}
+let killTimer = 0;
+function showKill(main, sub){
+  const el = document.getElementById('kill');
+  el.textContent = `${main}\n${sub}`;
+  clearTimeout(killTimer);
+  killTimer = setTimeout(() => el.textContent = '', 4000);
+}
+
+/* ---------------- fake 3D view ---------------- */
+const c3d = document.getElementById('c3d');
+const ctx = c3d.getContext('2d');
+let camYaw = 0, pitch = .12, W3 = 0, H3 = 0;
+function size3d(){
+  const r = c3d.parentElement.getBoundingClientRect();
+  W3 = c3d.width = Math.max(1, r.width * devicePixelRatio);
+  H3 = c3d.height = Math.max(1, r.height * devicePixelRatio);
+}
+size3d(); addEventListener('resize', size3d);
+
+function project(x, y, z){
+  // world -> camera using yaw + pitch, simple pinhole projection
+  const cy = Math.cos(camYaw), sy = Math.sin(camYaw);
+  let dx = x - 0, dz = z - 0, dy = y - 1.6;
+  const rx = dx*cy - dz*sy;
+  const rz = dx*sy + dz*cy;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const ry = dy*cp - rz*sp;
+  const rz2 = dy*sp + rz*cp + 6;
+  const f = (H3 * .55);
+  return {x: W3/2 + (rx / rz2) * f, y: H3*.42 - (ry / rz2) * f, s: f / rz2, z: rz2};
+}
+
+function drawGround(){
+  const horizon = H3 * .42;
+  // sky, tinted by time of day and night vision
+  const hour = S.dayHour;
+  const dayT = Math.max(0, Math.min(1, Math.sin((hour-6)/24*Math.PI*2) * .5 + .5));
+  let skyTop = mix([13,20,26],[52,96,150], dayT);
+  if (S.nightVision) skyTop = mix(skyTop,[10,60,20],.8);
+  const g = ctx.createLinearGradient(0,0,0,horizon);
+  g.addColorStop(0, `rgb(${skyTop.map(v=>v|0).join(',')})`);
+  g.addColorStop(1, S.nightVision ? 'rgb(16,52,22)' : `rgb(${mix(skyTop,[120,140,150],.35).map(v=>v|0).join(',')})`);
+  ctx.fillStyle = g; ctx.fillRect(0,0,W3,horizon);
+  // ground
+  const gg = ctx.createLinearGradient(0,horizon,0,H3);
+  const groundDay = S.nightVision ? [18,60,26] : [44 + dayT*30, 62 + dayT*40, 34 + dayT*18];
+  gg.addColorStop(0, `rgb(${groundDay.map(v=>v|0).join(',')})`);
+  gg.addColorStop(1, `rgb(${groundDay.map(v=>v*.55|0).join(',')})`);
+  ctx.fillStyle = gg; ctx.fillRect(0,horizon,W3,H3-horizon);
+
+  // grid roads
+  ctx.strokeStyle = S.nightVision ? 'rgba(60,160,80,.4)' : 'rgba(0,0,0,.28)';
+  ctx.lineWidth = 2*devicePixelRatio;
+  for (let x=-1200; x<=1200; x+=100){
+    const a = project(x,0,-1400), b = project(x,0,1400);
+    if (a.z > .4 && b.z > .4){ ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); }
+  }
+  for (let z=-1400; z<=1400; z+=100){
+    const a = project(-1200,0,z), b = project(1200,0,z);
+    if (a.z > .4 && b.z > .4){ ctx.beginPath(); ctx.moveTo(a.x,a.y); ctx.lineTo(b.x,b.y); ctx.stroke(); }
+  }
+  // zone wall ring at current radius
+  ctx.strokeStyle = 'rgba(60,150,255,.85)';
+  ctx.lineWidth = 3*devicePixelRatio;
+  ctx.beginPath();
+  let started = false;
+  for (let i=0; i<=96; i++){
+    const a = i/96*Math.PI*2;
+    const wx = S.zoneCenter.x + Math.cos(a)*S.zoneRadius;
+    const wz = S.zoneCenter.z + Math.sin(a)*S.zoneRadius;
+    const p = project(wx, 0, wz);
+    if (p.z > .4){
+      if (!started){ ctx.moveTo(p.x,p.y); started = true; } else ctx.lineTo(p.x,p.y);
+    } else started = false;
+  }
+  ctx.stroke();
+
+  // air drop marker
+  if (S.drops > 0){
+    const p = project(S.targetX, 2, S.targetZ);
+    if (p.z > .4){
+      ctx.fillStyle = 'rgba(242,140,38,.95)';
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(4, 10*p.s*.1), 0, 7); ctx.fill();
+    }
+  }
+
+  // crosshair
+  ctx.strokeStyle = 'rgba(255,255,255,.75)';
+  ctx.lineWidth = 1.5*devicePixelRatio;
+  const cx = W3/2, cy = H3*.42;
+  ctx.beginPath();
+  ctx.moveTo(cx-12,cy); ctx.lineTo(cx-4,cy);
+  ctx.moveTo(cx+4,cy); ctx.lineTo(cx+12,cy);
+  ctx.moveTo(cx,cy-12); ctx.lineTo(cx,cy-4);
+  ctx.moveTo(cx,cy+4); ctx.lineTo(cx,cy+12);
+  ctx.stroke();
+  // compass
+  ctx.fillStyle = 'rgba(255,255,255,.65)';
+  ctx.font = `${12*devicePixelRatio}px ui-monospace,monospace`;
+  ctx.textAlign = 'center';
+  const deg = ((camYaw*180/Math.PI)%360+360)%360;
+  const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+  ctx.fillText(`${dirs[Math.round(deg/45)%8]}  ${deg|0}°   ${hour.toFixed(1)}h${S.nightVision?' · NV':''}`, cx, H3*.14);
+}
+function mix(a,b,t){ return a.map((v,i) => v + (b[i]-v)*t); }
+
+/* ---------------- minimap ---------------- */
+function drawMap(){
+  const c = document.getElementById('cMap');
+  const wrap = c.parentElement.getBoundingClientRect();
+  c.width = wrap.width * devicePixelRatio; c.height = (wrap.height-20) * devicePixelRatio;
+  const g = c.getContext('2d');
+  const W = c.width, H = c.height;
+  g.fillStyle = '#101a14'; g.fillRect(0,0,W,H);
+  const sx = W/2400, sz = H/1600;
+  const X = wx => W/2 + wx*sx;
+  const Z = wz => H/2 + wz*sz;
+  // zones
+  const zones = [
+    ['CITY', 0,0, 700,520, '#37403c'],
+    ['MILITARY', -820,-520, 520,420, '#3a4032'],
+    ['FOREST', 780,480, 520,460, '#1c3a20'],
+    ['DESERT', 820,-540, 620,480, '#6a5c3c'],
+    ['BRIDGE', 1050,0, 60,240, '#254a66'],
+  ];
+  g.font = `${11*devicePixelRatio}px ui-monospace,monospace`;
+  zones.forEach(([name,cx,cz,w,h,col]) => {
+    g.fillStyle = col;
+    g.fillRect(X(cx-w/2), Z(cz-h/2), w*sx, h*sz);
+    g.fillStyle = '#ffffff66'; g.textAlign='center';
+    g.fillText(name, X(cx), Z(cz));
+  });
+  // zone circle
+  g.strokeStyle = '#3f9ad9'; g.lineWidth = 2*devicePixelRatio;
+  g.beginPath(); g.ellipse(X(S.zoneCenter.x), Z(S.zoneCenter.z), S.zoneRadius*sx, S.zoneRadius*sz, 0, 0, 7); g.stroke();
+  // player
+  g.fillStyle = '#f2b826';
+  g.beginPath(); g.arc(X(0), Z(0), 4*devicePixelRatio, 0, 7); g.fill();
+  // drop
+  if (S.drops > 0){
+    g.fillStyle = '#f28c26';
+    g.fillRect(X(S.targetX)-3*devicePixelRatio, Z(S.targetZ)-3*devicePixelRatio, 6*devicePixelRatio, 6*devicePixelRatio);
+  }
+  g.fillStyle = '#8b9a96'; g.textAlign = 'left';
+  g.fillText('2400 × 1600 m · you (yellow) · zone (blue) · drop (orange)', 12*devicePixelRatio, H-10*devicePixelRatio);
+}
+let mapDirty = true;
+function renderMapDirty(){ mapDirty = true; }
+
+/* ---------------- inventory sheet ---------------- */
+function renderBag(){
+  const el = document.getElementById('invSheet');
+  let html = `<h3>BACKPACK ${S.bagUsed}/${S.bagCap}</h3>`;
+  html += `<div class="item"><span>HELMET</span><span>${S.helmet>0?`Assault (${(S.helmet*100)|0}%)`:'—'}</span></div>`;
+  html += `<div class="item"><span>VEST</span><span>${S.armor>0?`Heavy (${(S.armor*100)|0}%)`:'—'}</span></div>`;
+  if (!S.items.length) html += `<div class="item"><span>(empty)</span><span></span></div>`;
+  S.items.forEach(i => {
+    html += `<div class="item"><span>${i.name}${i.heal?` (+${i.heal} HP)`:''}</span><span>${i.space} space</span></div>`;
+  });
+  html += `<div class="srow" style="margin-top:8px"><span>Grenades</span><span>${S.grenades}</span></div>`;
+  el.innerHTML = html;
+}
+function renderSettings(){
+  const el = document.getElementById('setSheet');
+  el.innerHTML = `
+    <h3>SETTINGS (mirrors SettingsUI.cs)</h3>
+    <div class="srow"><span>Master volume</span><input type="range" min="0" max="1" step="0.05" value="0.8" id="sMaster"><span>0.8</span></div>
+    <div class="srow"><span>Camera sensitivity</span><input type="range" min="0.3" max="2.5" step="0.05" value="1" id="sSens"><span>1.0</span></div>
+    <div class="srow"><span>Graphics tier</span><span>Balanced (1 / 2)</span></div>
+    <div class="srow"><span>Button scale</span><span>1.0</span></div>
+    <div class="srow"><span>Night vision</span><button class="abtn" style="width:auto;height:auto;padding:6px 12px;border-radius:6px" id="sNV">TOGGLE</button></div>
+    <div style="margin-top:10px;font-size:11px;color:var(--dim);line-height:1.6">
+      Persistence, audio tiers and auto-quality live in the Unity build
+      (SaveSystem + QualityManager). This sheet is a layout check for the
+      phone UI only.
+    </div>`;
+  document.getElementById('sNV').onclick = toggleNV;
+  document.getElementById('sSens').oninput = e => { camSens = parseFloat(e.target.value); };
+  document.getElementById('sMaster').oninput = e => {
+    document.getElementById('setSheet').querySelectorAll('.srow')[0].lastElementChild.textContent = parseFloat(e.target.value).toFixed(1);
+  };
+}
+let camSens = 1;
+
+/* ---------------- actions toolbar ---------------- */
+const ACTIONS = {
+  loot: () => {
+    actionLoot();
+    if (Math.random() < .35) setTimeout(actionLoot, 120);
+  },
+  combat: fire,
+  bots: () => { for (let i=0;i<3;i++) botThink(); },
+  zone: () => {
+    // fast-forward: jump 20 s of zone time
+    for (let i=0;i<20;i++) zoneTick();
+    syncHUD();
+  },
+  drop: airDrop,
+  stages: () => {
+    const s = STAGES[S.stage-1];
+    log(`Stage ${s.idx} (ch ${s.chapter}) · objective <b>${s.type} ${s.target}</b> · +${s.xp} XP · diff ${s.diff}`);
+    if (stageObjectiveDone()){ completeStageIfDone(); S.stage = Math.min(60, S.stage+1); }
+    else log(`Not yet — current: kills ${S.kills}, items ${S.items.length}, placement ${S.placement||'-'}`);
+  },
+  map: () => { document.getElementById('mapWrap').style.display = 'block'; drawMap(); },
+  inv: () => { document.getElementById('invWrap').style.display = 'block'; renderBag(); },
+  settings: () => { document.getElementById('setWrap').style.display = 'block'; renderSettings(); }
+};
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('on'));
+    tab.classList.add('on');
+    ACTIONS[tab.dataset.tab]?.();
+  };
+});
+document.querySelectorAll('[data-close]').forEach(b => {
+  b.onclick = e => { e.target.closest('#mapWrap,#invWrap,#setWrap').style.display = 'none'; };
+});
+
+/* ---------------- touch controls ---------------- */
+const stick = document.getElementById('stick');
+const knob = document.getElementById('knob');
+let stickId = null, stickVec = {x:0,y:0};
+function stickStart(e){
+  const t = e.changedTouches ? e.changedTouches[0] : e;
+  stickId = e.changedTouches ? t.identifier : 'mouse';
+  stickMove(e);
+}
+function stickMove(e){
+  let t = e;
+  if (e.changedTouches){
+    t = [...e.touches].find(x => x.identifier === stickId);
+    if (!t) return;
+  }
+  const r = stick.getBoundingClientRect();
+  let dx = t.clientX - (r.left + r.width/2);
+  let dy = t.clientY - (r.top + r.height/2);
+  const max = r.width/2 - 6;
+  const len = Math.hypot(dx,dy);
+  if (len > max){ dx = dx/len*max; dy = dy/len*max; }
+  knob.style.transform = `translate(${dx}px,${dy}px)`;
+  stickVec = {x: dx/max, y: dy/max};
+}
+function stickEnd(){
+  stickId = null; stickVec = {x:0,y:0};
+  knob.style.transform = 'translate(0,0)';
+}
+stick.addEventListener('touchstart', e => { e.preventDefault(); stickStart(e); }, {passive:false});
+stick.addEventListener('touchmove', e => { e.preventDefault(); stickMove(e); }, {passive:false});
+stick.addEventListener('touchend', e => { e.preventDefault(); stickEnd(); }, {passive:false});
+stick.addEventListener('mousedown', stickStart);
+addEventListener('mousemove', e => { if (stickId==='mouse') stickMove(e); });
+addEventListener('mouseup', () => { if (stickId==='mouse') stickEnd(); });
+
+/* look drag on the 3D view */
+let lookId = null, lastX = 0, lastY = 0;
+c3d.addEventListener('touchstart', e => {
+  if (e.target !== c3d) return;
+  const t = e.changedTouches[0];
+  lookId = t.identifier; lastX = t.clientX; lastY = t.clientY;
+}, {passive:true});
+c3d.addEventListener('touchmove', e => {
+  const t = [...e.changedTouches].find(x => x.identifier === lookId);
+  if (!t) return;
+  camYaw -= (t.clientX - lastX) * .006 * camSens;
+  pitch = Math.max(-.4, Math.min(.6, pitch + (t.clientY - lastY) * .004));
+  lastX = t.clientX; lastY = t.clientY;
+}, {passive:true});
+c3d.addEventListener('touchend', e => {
+  if ([...e.changedTouches].some(x => x.identifier === lookId)) lookId = null;
+}, {passive:true});
+c3d.addEventListener('mousedown', e => { lookId='mouse'; lastX=e.clientX; lastY=e.clientY; });
+addEventListener('mousemove', e => {
+  if (lookId!=='mouse') return;
+  camYaw -= (e.clientX-lastX)*.006*camSens;
+  pitch = Math.max(-.4, Math.min(.6, pitch + (e.clientY-lastY)*.004));
+  lastX=e.clientX; lastY=e.clientY;
+});
+addEventListener('mouseup', () => { if (lookId==='mouse') lookId=null; });
+
+let firing = false;
+const bFire = document.getElementById('bFire');
+bFire.addEventListener('touchstart', e => { e.preventDefault(); firing=true; }, {passive:false});
+bFire.addEventListener('touchend', e => { e.preventDefault(); firing=false; }, {passive:false});
+bFire.addEventListener('mousedown', () => firing = true);
+addEventListener('mouseup', () => firing = false);
+document.getElementById('bAim').onclick = toggleAim;
+document.getElementById('bJump').onclick = () => log('Jump · 5.2 m/s impulse (CharacterController grounded check)');
+document.getElementById('bReload').onclick = reload;
+document.getElementById('bHeal').onclick = useHeal;
+
+function toggleNV(){
+  S.nightVision = !S.nightVision;
+  log(`Night vision ${S.nightVision?'<b>ON</b> (green tint + ambient boost)':'OFF'}`);
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'w') stickVec.y = -1;
+  if (e.key === 's') stickVec.y = 1;
+  if (e.key === 'a') stickVec.x = -1;
+  if (e.key === 'd') stickVec.x = 1;
+  if (e.key === 'n') toggleNV();
+  if (e.key === 'r') reload();
+  if (e.key === 'm') ACTIONS.map();
+});
+document.addEventListener('keyup', e => {
+  if ('wasd'.includes(e.key)) stickVec = {x:0,y:0};
+});
+
+/* ---------------- main loop ---------------- */
+let last = performance.now(), fpsAcc = 0, fpsN = 0, hudT = 0;
+function loop(now){
+  const dt = Math.min(.1, (now-last)/1000); last = now;
+  // movement (walk/run speed 6.5 m/s like PlayerController)
+  camYaw += stickVec.x * 1.6 * dt;
+  const speed = 6.5 * Math.max(0, -stickVec.y);
+  // camera orbits around origin; forward motion shown via zone-relative drift
+  S.time += dt;
+  S.dayHour = (17.5 + S.time / 600 * 24) % 24;
+
+  // firing (8 shots/s like fireRate 9, clamped)
+  if (firing && !S.over){
+    if (!loop._fireT) loop._fireT = 0;
+    loop._fireT += dt;
+    if (loop._fireT >= 1/8){ loop._fireT = 0; fire(); }
+  }
+
+  // bots + zone timers at 1 s
+  loop._sec = (loop._sec || 0) + dt;
+  if (loop._sec >= 1){
+    loop._sec -= 1;
+    botThink();
+    zoneTick();
+    S.nextDrop--;
+    if (S.nextDrop <= 0 && S.drops < 4 && S.time > 20){
+      airDrop();
+      S.nextDrop = 75;
+    }
+  }
+
+  // fps
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc >= .5){
+    document.getElementById('fps').textContent = Math.round(fpsN/fpsAcc) + ' FPS · ' + (1000*fpsAcc/fpsN).toFixed(1) + ' ms';
+    fpsAcc = 0; fpsN = 0;
+  }
+
+  ctx.clearRect(0,0,W3,H3);
+  drawGround();
+  if (mapDirty && document.getElementById('mapWrap').style.display === 'block'){
+    drawMap(); mapDirty = false;
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ---------------- boot ---------------- */
+log('<i>IRON FRONT 3D — systems prototype</i>');
+log('Rules mirror the Unity C# (zone radii, weapon falloff, inventory 200, 60 stages).');
+log('Use the buttons below the view; drag the right side of the view to look.');
+requestAnimationFrame(loop);
+syncHUD(); renderBag();
+</script>
+</body>
+</html>

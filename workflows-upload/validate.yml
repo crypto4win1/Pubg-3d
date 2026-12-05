@@ -1,0 +1,25 @@
+name: Validate Project
+
+# تحقق بنيوي سريع (ثوانٍ، بلا Unity): مشاهد YAML، GUIDs، إعدادات Android،
+# صحة manifest، عدم وجود مراجع لـ URP، إلخ. يفشل بالضبط عند وجود خلل حقيقي.
+# مجاني تمامًا ولا يستهلك مقعد Unity.
+
+on:
+  push:
+    branches: [ main ]
+    paths-ignore:
+      - 'Documentation/**'
+      - '**.md'
+  pull_request: {}
+  workflow_dispatch: {}
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Structural validation (no Unity needed)
+        run: python3 Tools/validate_project.py
