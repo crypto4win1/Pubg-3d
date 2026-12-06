@@ -49,6 +49,12 @@ jobs:
       UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
       UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
       UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+      # ── المصدر الوحيد للحقيقة للإصدار ────────────────────────────────────
+      # كل من خطوة الفحص وخطوة البناء يقرأ من هذا المتغيّر، فلا يمكن أن
+      # تختلف النسخة التي تُفحص عن النسخة التي تُبنى.
+      # 6000.0.86f1 وما بعده = Extended LTS (رخصة مدفوعة + exit 198).
+      # 6000.0.85f2 = آخر تصحيح عام (2026-11-03) وما زال فوق 46f1 (API 36).
+      UNITY_VERSION: 6000.0.85f2
 
     steps:
       - name: Checkout
@@ -63,6 +69,24 @@ jobs:
           df -h /
 
       # يفشل خلال ثوانٍ برسالة واضحة بدل 20 دقيقة داخل البناء.
+      # تشخيص مبكر: نطبع الإصدار والمصدر قبل أي شيء آخر، فيعرف المستخدم من
+      # السجل مباشرةً أي نسخة سيستخدمها game-ci — لا مفاجآت بعد 3 دقائق سحب.
+      - name: Report resolved Unity version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "════════════════════════════════════════════"
+          echo " Unity version requested : $UNITY_VERSION"
+          echo " unityVersion passed to  : game-ci/unity-builder"
+          echo " ProjectVersion.txt      : $(grep -E '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt 2>/dev/null || echo '(غير موجود)')"
+          echo " تقرير الرخصة المتوقع    : Unity Personal (بريد + كلمة سر)"
+          echo "════════════════════════════════════════════"
+          case "$UNITY_VERSION" in
+            6000.0.86f1|6000.0.87f1|6000.0.88f1|6000.0.89f1|6000.0.9*f1)
+              echo "::error::$UNITY_VERSION من عائلة Extended LTS — سيُفشل الترخيص البناء."
+              exit 1 ;;
+          esac
+
       - name: Check Unity credentials
         run: |
           if [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ]; then
@@ -96,12 +120,91 @@ jobs:
           restore-keys: |
             IncrementalCache-Android-
 
+      # ── حماية من Extended LTS (خطأ exit code 198) ─────────────────────
+      # بعض تصحيحات 6000.0 (بدءًا من 6000.0.86f1) صارت "Extended LTS" وتتطلب
+      # رخصة Unity Industry/Enterprise. مع Unity Personal يرفض المحرر العمل:
+      #   "This build of Unity 6000 is part of an Extended LTS release, which
+      #    requires either a valid Unity Industry or Unity Enterprise license."
+      #   Build failed, with exit code 198
+      # هذا الفحص يسأل واجهة Unity العامة: هل إصداراتنا موجودة في قائمة
+      # الإصدارات العامة؟ إن لم تكن، يفشل هنا برسالة واضحة قبل 5 دقائق من
+      # سحب صورة Docker ثم الفشل الغامض.
+      - name: Guard against Extended LTS builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${UNITY_VERSION}"
+          # تحقّق متقاطع: الملف داخل المشروع يجب أن يطابق المتغيّر، وإلا فهناك
+          # التباس. هذا ما يمنع تكرار الحادثة: المشروع كان يقول 86f1 بينما
+          # الـ workflow يفترض شيئًا آخر.
+          if [ -f ProjectSettings/ProjectVersion.txt ]; then
+            FILE_VER="$(grep -E '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt | awk '{print $2}')"
+            echo "إصدار الملف داخل المشروع: $FILE_VER"
+            echo "إصدار الـ workflow:        $VER"
+            if [ "$FILE_VER" != "$VER" ]; then
+              echo "::warning::عدم تطابق! المشروع يقول $FILE_VER والـ workflow يقول $VER."
+              echo "::warning::البناء سيستخدم $VER لأن unityVersion مثبّت صراحةً في خطوة البناء."
+            fi
+          else
+            echo "::notice::لا يوجد ProjectSettings/ProjectVersion.txt — نعتمد على unityVersion المثبّت."
+          fi
+          STREAM="${VER%.*}"
+          echo "إصدار المشروع: $VER  (فرع $STREAM)"
+
+          API="https://services.api.unity.com/unity/editor/release/v1/releases?version=${STREAM}&limit=25"
+
+          # نستخدم python3 (موجود على عدّاءات ubuntu-latest) لتحليل JSON.
+          # معالجة JSON بـ grep/tr نصيًا كانت تعطي نتائج خاطئة.
+          if ! curl -sS --retry 2 -m 40 "$API" -o /tmp/releases.json; then
+            echo "::warning::تعذّر الوصول إلى واجهة Unity — أتابع دون فحص."
+            exit 0
+          fi
+
+          if python3 - "$VER" <<'PYEOF'
+          import json, sys
+          want = sys.argv[1]
+          try:
+              data = json.load(open('/tmp/releases.json'))
+          except Exception as e:
+              print(f"::warning::تعذّر قراءة استجابة Unity: {e}")
+              raise SystemExit(0)   # لا نعطّل البناء بسبب فشل الفحص
+          versions = [r.get('version','') for r in data.get('results', [])]
+          if want in versions:
+              print(f"✓ {want} إصدار عام (Public) — متوافق مع Unity Personal.")
+              raise SystemExit(0)
+          print(f"::error::{want} غير موجود في قائمة إصدارات Unity العامة.")
+          print("::error::المرجّح أنه تصحيح Extended LTS يتطلب رخصة Industry/Enterprise.")
+          print("::error::سيظهر عندها: exit code 198 — \"This build of Unity 6000 is part of an Extended LTS release\".")
+          print("::error::اختر آخر إصدار عام من القائمة التالية واكتبه في ProjectSettings/ProjectVersion.txt:")
+          for v in versions[:10]:
+              print(f"::error::   {v}")
+          raise SystemExit(1)
+          PYEOF
+          then
+            echo "✓ اجتاز فحص الإصدار العام."
+          else
+            exit 1
+          fi
+
       - name: Build APK
         uses: game-ci/unity-builder@v6
         with:
           # تثبيت إصدار الـ CLI بدل "latest": حلّ "latest" يطلب GitHub API
           # أحيانًا فيرد 403 (حد المعدل المشترك) فيموت البناء قبل أن يبدأ.
           cliVersion: v0.1.77
+          # ── MUST stay pinned to a PUBLIC release ──────────────────────────
+          # Without this line game-ci reads the version from the repo's
+          # ProjectSettings/ProjectVersion.txt. That file is whatever the
+          # uploaded zip contained - on 2026-12-05 it still said 86f1, so CI
+          # silently pulled unityci/editor:ubuntu-6000.0.86f1-android-3 and
+          # died with "part of an Extended LTS release ... Industry or
+          # Enterprise license" (exit 198). Pinning it here makes the build
+          # independent of the project file and impossible to drift.
+          # 6000.0.86f1 and newer are Extended LTS: they need a paid licence
+          # and Unity's public release API does not even list them.
+          # 6000.0.85f2 is the newest public patch (shipped 2026-11-03) and
+          # is still above 46f1 (API 36) and 38f1 (16 KB pages).
+          unityVersion: ${{ env.UNITY_VERSION }}
           targetPlatform: Android
           buildMethod: IronFront.Editor.BuildAndroid.Build
           manualExit: true
