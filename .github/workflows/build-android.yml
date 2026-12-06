@@ -294,19 +294,47 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.0.0'
-          androidVersionCode: '1'
+          version: '1.0.2'
+          androidVersionCode: '3'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
           androidTargetSdkVersion: '36'
+
+      # ── حجم الـ APK هو الدليل الوحيد الموثوق على نجاح اللعبة ──────────────
+      # ثلاثة تشغيلات "نجحت" في ~5 دقائق وأصدرت APK بحجم 16 ميغابايت لا يحتوي
+      # اللعبة. البناء الحقيقي لـ ARM64/IL2CPP لهذا المشروع: 40-90 دقيقة
+      # و40+ ميغابايت. نرفض أي شيء أصغر من 30 ميغابايت بدل إخفاق صامت.
+      - name: Verify APK is a real build
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find build -name '*.apk' -size +0c 2>/dev/null | head -1)"
+          if [ -z "$APK" ]; then
+            echo "::error::لا يوجد APK في build/. البناء لم ينتج أي ملف."
+            find build -maxdepth 4 2>/dev/null | head -40 || true
+            exit 1
+          fi
+          SIZE=$(stat -c%s "$APK")
+          MB=$((SIZE / 1048576))
+          echo "APK: $APK"
+          echo "الحجم: $SIZE بايت (${MB} MB)"
+          if [ "$SIZE" -lt 31457280 ]; then
+            echo "::error::الـ APK حجمه ${MB} MB فقط — أقل من 30 MB."
+            echo "::error::هذا هيكل فارغ وليس اللعبة. البناء الحقيقي: 40-90 MB."
+            echo "::error::الأسباب المعتادة: فشل BuildPipeline بهدوء، أو مشاهد فارغة، أو خروج Unity بـ 0 عند خطأ."
+            exit 1
+          fi
+          echo "✓ الـ APK حجمه معقول (${MB} MB) — يبدو بناءً حقيقيًا."
+          mkdir -p apk-out
+          cp "$APK" "apk-out/IRONFRONT3D-$(date +%H%M).apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: IRONFRONT3D-apk
           path: |
-            build/**/*.apk
+            apk-out/*.apk
             build/**/*.aab
           if-no-files-found: error
           retention-days: 30
