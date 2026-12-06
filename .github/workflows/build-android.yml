@@ -121,10 +121,17 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-06-E"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-E"
+          grep -q 'BuildStamp = "2026-12-06-F"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-F"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
+          fi
+          # الشيدر يجب أن يكون في Always-Included وإلا حُذف من البناء
+          SHADER_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontVertexLit.shader.meta" 2>/dev/null | awk '{print $2}')
+          if [ -z "$SHADER_GUID" ]; then
+            MISSING="$MISSING vertexlit-meta"
+          elif ! grep -q "$SHADER_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
+            MISSING="$MISSING vertexlit-not-always-included"
           fi
 
           if [ -n "$MISSING" ]; then
@@ -301,8 +308,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.0.3'
-          androidVersionCode: '4'
+          version: '1.0.4'
+          androidVersionCode: '5'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
