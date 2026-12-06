@@ -105,6 +105,33 @@ jobs:
           echo "فكّ الحزمة إلى: $ROOT"
           echo "Unity داخل الحزمة: $(grep -E '^m_EditorVersion:' "$ROOT/ProjectSettings/ProjectVersion.txt")"
           echo "test-framework في الحزمة: $(grep -c 'test-framework' "$ROOT/Packages/manifest.json" || true)"
+
+          # ── محتوى الحزمة يجب أن يطابق ما يتوقعه الـ workflow ──────────────
+          # بدون هذا الفحص تُفكّ حزمة قديمة بهدوء ويعيد البناء إنتاج خطأ
+          # سابق (كاميرا القائمة المضمّنة، بلا LoadingOverlay، voxelSize 0.25)
+          # بينما السجل يقول إن كل شيء سليم.
+          MISSING=""
+          [ -f "$ROOT/Assets/Scripts/Core/LoadingOverlay.cs" ] || MISSING="$MISSING LoadingOverlay.cs"
+          [ -f "$ROOT/Assets/Scripts/Core/LoadingOverlay.cs.meta" ] || MISSING="$MISSING LoadingOverlay.cs.meta"
+          grep -q 'Disabled stray camera' "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" 2>/dev/null \
+            || MISSING="$MISSING camera-fix"
+          grep -q 'voxelSize = 1.0f' "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 2>/dev/null \
+            || MISSING="$MISSING navmesh-fix"
+          grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
+            || MISSING="$MISSING spawn-fix"
+          if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
+            MISSING="$MISSING baked-menu-camera"
+          fi
+
+          if [ -n "$MISSING" ]; then
+            echo "::error::الحزمة في المستودع قديمة — تنقصها إصلاحات:$MISSING"
+            echo "::error::ارفع iron-pubg-3d.zip الجديدة (315,001 بايت) واستبدل القديمة."
+            echo "::error::أو احذف الحزمة القديمة من المستودع ثم ارفع الجديدة."
+            exit 1
+          fi
+          echo "✓ الحزمة تحتوي كل الإصلاحات المطلوبة."
+          echo "  LoadingOverlay: نعم | إصلاح الكاميرا: نعم | NavMesh: نعم | الإنشاء التدريجي: نعم"
+
           # ننسخ فوق مساحة العمل. rsync غير مضمون على عدّاءات GitHub (يفشل
           # بـ "command not found")، لذا نستخدم tar — موجود دائمًا:
           # --exclude يحمي .git و .github من الحذف أو الاستبدال.
