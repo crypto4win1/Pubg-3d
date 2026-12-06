@@ -60,6 +60,62 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # ── المصدر الوحيد للحقيقة: الحزمة نفسها ────────────────────────────────
+      # المشكلة المتكررة: المشروع كان يُرفع كملف zip، و«Extract zip» لم يُشغَّل
+      # (أو شُغّل قبل رفع الحزمة)، فيبقى المستودع على نسخة قديمة (86f1 وبلا
+      # test-framework) بينما الـ workflow محدّث. النتيجة: فشل ترجمة يتكرر
+      # رغم أن الحزمة الصحيحة مرفوعة.
+      # الحل: إن وُجدت الحزمة، نفكّها فوق مساحة العمل هنا مباشرةً. لا اعتماد
+      # على خطوة خارجية ولا على ترتيب تشغيل. وإن لم توجد، نكمل بالمستودع كما هو,
+      # فلا يعطّل ذلك من يرفع المشروع مفكوكًا.
+      - name: Materialise project from zip (if present)
+        shell: bash
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          ZIP_NAMES=("iron-pubg-3d.zip" "IRON_FRONT_3D_complete.zip" "IRONFRONT*.zip")
+          FOUND=""
+          for z in "${ZIP_NAMES[@]}"; do
+            if [ -f "$z" ]; then FOUND="$z"; break; fi
+          done
+          if [ -z "$FOUND" ]; then
+            echo "لا توجد حزمة في الجذر — نكمل بالمشروع الموجود في المستودع."
+            exit 0
+          fi
+          echo "وجدت الحزمة: $FOUND ($(stat -c%s "$FOUND") بايت)"
+          if [ "$(stat -c%s "$FOUND")" -lt 2000 ]; then
+            echo "::error::$FOUND أصغر من 2000 بايت — على الأرجح رفع ناقص، أعد رفعه."
+            exit 1
+          fi
+          unzip -tq "$FOUND" || { echo "::error::الحزمة تالفة"; exit 1; }
+          STAGE="$(mktemp -d)"
+          unzip -q "$FOUND" -d "$STAGE"
+          # إن كانت الحزمة تحتوي مجلدًا واحدًا في الجذر، ننزل إليه.
+          ROOT="$STAGE"
+          COUNT=$(find "$STAGE" -mindepth 1 -maxdepth 1 -type d | wc -l)
+          FILES=$(find "$STAGE" -mindepth 1 -maxdepth 1 -type f | wc -l)
+          if [ "$COUNT" -eq 1 ] && [ "$FILES" -eq 0 ]; then
+            ROOT="$(find "$STAGE" -mindepth 1 -maxdepth 1 -type d)"
+          fi
+          if [ ! -f "$ROOT/ProjectSettings/ProjectVersion.txt" ]; then
+            echo "::error::الحزمة لا تحتوي مشروع Unity صالحًا (ProjectSettings مفقود)."
+            find "$ROOT" -maxdepth 2 | head -30
+            exit 1
+          fi
+          echo "فكّ الحزمة إلى: $ROOT"
+          echo "Unity داخل الحزمة: $(grep -E '^m_EditorVersion:' "$ROOT/ProjectSettings/ProjectVersion.txt")"
+          echo "test-framework في الحزمة: $(grep -c 'test-framework' "$ROOT/Packages/manifest.json" || true)"
+          # ننسخ فوق مساحة العمل. rsync غير مضمون على عدّاءات GitHub (يفشل
+          # بـ "command not found")، لذا نستخدم tar — موجود دائمًا:
+          # --exclude يحمي .git و .github من الحذف أو الاستبدال.
+          ( cd "$ROOT" && tar -cf - --exclude='./.git' --exclude='./.github' . ) \
+            | ( cd "$GITHUB_WORKSPACE" && tar -xf - )
+          rm -rf "$STAGE"
+          echo "──── بعد النسخ ────"
+          grep -E '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt
+          grep -c 'test-framework' Packages/manifest.json | xargs echo "test-framework entries:"
+
+
       # مساحة القرص على عدّاء GitHub ~14 غيغا وتضيق أثناء IL2CPP فيبدأ النظام
       # في التبديل على القرص فيبدو البناء "معلقًا". حذف ما لا نحتاجه يحرّر ~25 غيغا.
       - name: Free disk space
