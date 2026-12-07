@@ -121,8 +121,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-07-J"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-J"
+          grep -q 'BuildStamp = "2026-12-07-L"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-L"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -130,6 +130,19 @@ jobs:
           [ -f "$ROOT/Assets/Scripts/Core/CameraDirector.cs" ] || MISSING="$MISSING CameraDirector.cs"
           grep -q 'CameraDirector' "$ROOT/Assets/Scripts/Core/CameraRig.cs" || MISSING="$MISSING director-not-attached"
           [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ] || MISSING="$MISSING WorldProbe.cs"
+          [ -f "$ROOT/Assets/Scripts/Core/GameCamera.cs" ] || MISSING="$MISSING GameCamera.cs"
+          [ -f "$ROOT/Assets/Scripts/Core/GuaranteedGround.cs" ] || MISSING="$MISSING GuaranteedGround.cs"
+          [ -f "$ROOT/Assets/Shaders/IronFrontSolid.shader" ] || MISSING="$MISSING IronFrontSolid.shader"
+          grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
+          SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
+          if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
+            MISSING="$MISSING solid-not-always-included"
+          fi
+          # النوافذ تُبنى عبر HiddenPanel (لا Panel) وإلا بقيت ظاهرة فوق العالم
+          for win in InventoryUI MapUI PauseUI ResultsUI; do
+            grep -q 'UIFactory.HiddenPanel' "$ROOT/Assets/Scripts/UI/$win.cs" \
+              || MISSING="$MISSING $win-not-hidden"
+          done
           grep -q 'WorldProbe' "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" || MISSING="$MISSING worldprobe-not-spawned"
           # الشيدر يجب أن يكون في Always-Included وإلا حُذف من البناء
           SHADER_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontVertexLit.shader.meta" 2>/dev/null | awk '{print $2}')
@@ -368,8 +381,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.0.8'
-          androidVersionCode: '9'
+          version: '1.1.0'
+          androidVersionCode: '11'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
