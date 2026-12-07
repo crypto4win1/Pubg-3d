@@ -148,12 +148,12 @@ jobs:
 
           if [ -n "$MISSING" ]; then
             echo "::error::الحزمة في المستودع قديمة — تنقصها إصلاحات:$MISSING"
-            echo "::error::ارفع iron-pubg-3d.zip الجديدة (314,854 بايت) واستبدل القديمة."
+            echo "::error::ارفع iron-pubg-3d.zip الجديدة (327,183 بايت) واستبدل القديمة."
             echo "::error::أو احذف الحزمة القديمة من المستودع ثم ارفع الجديدة."
             exit 1
           fi
           echo "✓ الحزمة تحتوي كل الإصلاحات المطلوبة."
-          echo "  CameraRig: نعم | NavMesh: نعم | الإنشاء التدريجي: نعم | BuildStamp-D: نعم"
+          echo "  CameraRig: نعم | NavMesh: نعم | الإنشاء التدريجي: نعم | BuildStamp-G: نعم | شيدران مضمّنان: نعم"
 
           # ننسخ فوق مساحة العمل. rsync غير مضمون على عدّاءات GitHub (يفشل
           # بـ "command not found")، لذا نستخدم tar — موجود دائمًا:
@@ -165,6 +165,47 @@ jobs:
           grep -E '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt
           grep -c 'test-framework' Packages/manifest.json | xargs echo "test-framework entries:"
 
+
+      # ── لا تُشغّل Unity على مجلد فارغ أبدًا ───────────────────────────────
+      # الأعراض الحقيقية (2026-12-07 01:01): الخطوة فشلت في ثانية واحدة بـ
+      #   [ERROR] Error: Engine not detected from projectPath
+      #   at createCommand (/bunfs/root/game-ci:225054)
+      #   Error: Build failed with exit code 1
+      # هذا ليس خطأ مشروع: game-ci لم يجد ProjectSettings/ProjectVersion.txt
+      # إطلاقًا. أي أن مساحة العمل كانت فارغة من المشروع — الحزمة لم تُرفَع،
+      # أو رُفعت باسم آخر، أو تحت مجلد. هذا الفحص يقول ذلك بالعربية قبل أن
+      # يضيّع المستخدم 3 دقائق على سحب صورة Unity ثم رسالة إنجليزية غامضة.
+      - name: Verify project tree before invoking Unity
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "════ فحص شجرة المشروع ════"
+          echo "مجلد العمل: $GITHUB_WORKSPACE"
+          echo "── محتوى الجذر ──"
+          ls -la | head -40
+          OK=1
+          if [ ! -f ProjectSettings/ProjectVersion.txt ]; then
+            echo "::error::ProjectSettings/ProjectVersion.txt غير موجود — Unity لا يستطيع البناء."
+            OK=0
+          else
+            echo "✓ ProjectVersion.txt: $(grep -E '^m_EditorVersion:' ProjectSettings/ProjectVersion.txt)"
+          fi
+          [ -d Assets ] || { echo "::error::مجلد Assets غير موجود."; OK=0; }
+          [ -f Packages/manifest.json ] || { echo "::error::Packages/manifest.json غير موجود."; OK=0; }
+          [ -f Assets/Scenes/Game.unity ] || { echo "::error::Assets/Scenes/Game.unity غير موجود."; OK=0; }
+          if [ "$OK" -eq 0 ]; then
+            echo "::error::إصلاح: ارفع iron-pubg-3d.zip إلى جذر المستودع (نفس المستوى الذي فيه .github) ثم أعد التشغيل."
+            # نشخّص حالتين شائعتين على الهاتف بدقة.
+            echo "── أي حزم zip في المستودع؟ ──"
+            find . -maxdepth 2 -name '*.zip' -not -path './.git/*' -printf '%p  %s بايت\n' 2>/dev/null || echo "   لا شيء"
+            echo "── هل المشروع تحت مجلد فرعي؟ ──"
+            find . -maxdepth 3 -name 'ProjectVersion.txt' -not -path './.git/*' 2>/dev/null || echo "   لا شيء"
+            if grep -q 'bundleVersion: 1.0.5' ProjectSettings/ProjectSettings.asset 2>/dev/null; then
+              echo "✓ إصدار المشروع في المستودع 1.0.5"
+            fi
+            exit 1
+          fi
+          echo "✓ شجرة المشروع سليمة — Unity يمكنه البدء."
 
       # مساحة القرص على عدّاء GitHub ~14 غيغا وتضيق أثناء IL2CPP فيبدأ النظام
       # في التبديل على القرص فيبدو البناء "معلقًا". حذف ما لا نحتاجه يحرّر ~25 غيغا.
@@ -328,6 +369,23 @@ jobs:
           androidTargetSdkVersion: '36'
 
       # عند الفشل: نطبع سجل Unity كاملًا في السجل العام ليكون السبب مرئيًا
+      # ── تصحيح فورًا إن عاد خطأ "Engine not detected" ─────────────────────
+      # هذا نص الخطأ من game-ci/cli حين يكون projectPath بلا ProjectSettings.
+      # نطبعه بالعربية مع الإصلاح المطلوب بدل ترك المستخدم يخمّن.
+      - name: Explain Engine-not-detected
+        if: failure()
+        shell: bash
+        run: |
+          echo "::error::إذا ظهر \"Engine not detected from projectPath\":"
+          echo "::error::معناه أن Unity لم يجد ProjectSettings/ProjectVersion.txt في جذر المستودع."
+          echo "::error::السبب الوحيد المعتاد: حزمة المشروع غير موجودة أو ليست في الجذر."
+          echo "::error::الحل: افتح المستودع ← Add file ← Upload files ← اختر iron-pubg-3d.zip ← Commit."
+          echo "::error::تأكد أن اسم الملف بالضبط: iron-pubg-3d.zip  (بحروف صغيرة، شرطات، بدون (1))."
+          echo "::error::لا ترفعه داخل مجلد — يجب أن يكون في الجذر إلى جانب مجلد .github."
+          echo "── ما هو موجود الآن ──"
+          ls -la | head -40 || true
+          find . -maxdepth 2 -name '*.zip' -not -path './.git/*' -printf '%p %s\n' 2>/dev/null || true
+
       - name: Print Unity log on failure
         if: failure()
         shell: bash
