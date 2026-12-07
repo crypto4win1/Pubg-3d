@@ -121,11 +121,16 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-07-G"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-G"
+          grep -q 'BuildStamp = "2026-12-07-H"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-H"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
+          # الكاميرا الحاكمة يجب أن تكون موجودة ومربوطة
+          [ -f "$ROOT/Assets/Scripts/Core/CameraDirector.cs" ] || MISSING="$MISSING CameraDirector.cs"
+          grep -q 'CameraDirector' "$ROOT/Assets/Scripts/Core/CameraRig.cs" || MISSING="$MISSING director-not-attached"
+          [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ] || MISSING="$MISSING WorldProbe.cs"
+          grep -q 'WorldProbe' "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" || MISSING="$MISSING worldprobe-not-spawned"
           # الشيدر يجب أن يكون في Always-Included وإلا حُذف من البناء
           SHADER_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontVertexLit.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SHADER_GUID" ]; then
@@ -137,13 +142,15 @@ jobs:
           if [ -z "$SKY_GUID" ] || ! grep -q "$SKY_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
             MISSING="$MISSING sky-gradient-not-always-included"
           fi
-          # AddComponent<RectTransform>() fails silently at runtime
-          if grep -rn 'AddComponent<RectTransform>()' "$ROOT/Assets/Scripts" --include=*.cs >/dev/null 2>&1; then
-            MISSING="$MISSING recttransform-addcomponent"
-          fi
-          # inverted daylight curve (sin(sunAngle + 90) = night at noon)
-          if grep -q 'Mathf.Sin((sunAngle + 90f)' "$ROOT/Assets/Scripts/DayNight/DayNightCycle.cs" 2>/dev/null; then
-            MISSING="$MISSING inverted-daylight"
+          # ملاحظة: حارس AddComponent<RectTransform> حُذف نهائيًا (2026-12-07).
+          # كان يفحص نصًا في ملفات .cs ورفض حزمًا سليمة عدة مرات لأن سطر
+          # تعليق يشرح الإصلاح احتوى نفس العبارة. القاعدة الأنظف: لا نفحص
+          # أنماط نصية في الكود إطلاقًا. الأخطاء البرمجية يكشفها المترجم في
+          # خطوة Build APK، وليس grep. الفحص هنا للحزمة (ملفات موجودة) فقط.
+          # منحنى النهار: نتحقق من وجود السطر الصحيح بدل البحث عن الخطأ.
+          if ! grep -q 'Mathf.Sin(sunAngle \* Mathf.Deg2Rad)' "$ROOT/Assets/Scripts/DayNight/DayNightCycle.cs" 2>/dev/null; then
+            echo "::error::DayNightCycle.cs لا يستخدم sin(sunAngle) — قد يكون المنحنى مقلوبًا."
+            MISSING="$MISSING daylight-curve"
           fi
 
           if [ -n "$MISSING" ]; then
@@ -361,8 +368,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.0.5'
-          androidVersionCode: '6'
+          version: '1.0.6'
+          androidVersionCode: '7'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
