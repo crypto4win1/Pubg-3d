@@ -73,20 +73,28 @@ jobs:
         run: |
           set -uo pipefail
           shopt -s nullglob
-          ZIP_NAMES=("iron-pubg-3d.zip" "IRON_FRONT_3D_complete.zip" "IRONFRONT*.zip")
-          # قد يحتوي الجذر على حزمة قديمة وأخرى حديثة معًا (الرفع فوق الرفع لا
-          # يعني بالضرورة استبدالًا على GitHub). نختار الأحدث زمنيًا لا أول اسم.
+          # أي اسم .zip في الجذر مقبول، والمرشّحون مرتّبون بأولوية: الأسماء
+          # المعروفة أولًا ثم الباقي. وعند وجود أكثر من حزمة نختار الأكبر
+          # حجمًا (يستطيع shell التوسيع والفرز والقياس — لا تفسير ذكي لاسم أو
+          # وقت رفع، فقط مثال عن أن الترتيب لا يهم). كانت القائمة تضم أسماء
+          # بعينها فقط، فمرّ iron_pubg.zip دون أن يُفكّ وانهار البناء.
           FOUND=""
-          BEST_MT=0
-          for z in "${ZIP_NAMES[@]}"; do
+          BEST_SIZE=0
+          for z in iron-pubg-3d.zip IRON_FRONT_3D_complete.zip *.zip; do
             [ -f "$z" ] || continue
-            MT=$(stat -c %Y "$z")
-            if [ "$MT" -gt "$BEST_MT" ]; then BEST_MT="$MT"; FOUND="$z"; fi
+            SZ=$(stat -c %s "$z")
+            if [ "$SZ" -gt "$BEST_SIZE" ]; then BEST_SIZE="$SZ"; FOUND="$z"; fi
           done
-          if [ -n "$FOUND" ]; then echo "أحدث حزمة: $FOUND ($(date -u -d @"$BEST_MT" '+%Y-%m-%d %H:%M'))"; fi
+          if [ -n "$FOUND" ]; then echo "الحزمة المختارة: $FOUND ($BEST_SIZE بايت)"; fi
           if [ -z "$FOUND" ]; then
-            echo "لا توجد حزمة في الجذر — نكمل بالمشروع الموجود في المستودع."
-            exit 0
+            if [ -f ProjectSettings/ProjectVersion.txt ]; then
+              echo "لا توجد حزمة في الجذر — نكمل بالمشروع المفكوك الموجود في المستودع."
+              exit 0
+            fi
+            echo "::error::لا حزمة .zip ولا مشروع مفكوك في جذر المستودع."
+            echo "::error::ارفع أي ملف .zip يحتوي المشروع بجانب .github ثم أعد التشغيل."
+            ls -la
+            exit 1
           fi
           echo "وجدت الحزمة: $FOUND ($(stat -c%s "$FOUND") بايت)"
           if [ "$(stat -c%s "$FOUND")" -lt 2000 ]; then
@@ -229,7 +237,7 @@ jobs:
           [ -f Packages/manifest.json ] || { echo "::error::Packages/manifest.json غير موجود."; OK=0; }
           [ -f Assets/Scenes/Game.unity ] || { echo "::error::Assets/Scenes/Game.unity غير موجود."; OK=0; }
           if [ "$OK" -eq 0 ]; then
-            echo "::error::إصلاح: ارفع iron-pubg-3d.zip إلى جذر المستودع (نفس المستوى الذي فيه .github) ثم أعد التشغيل."
+            echo "::error::إصلاح: ارفع حزمة .zip للمشروع إلى جذر المستودع (نفس المستوى الذي فيه .github) ثم أعد التشغيل."
             # نشخّص حالتين شائعتين على الهاتف بدقة.
             echo "── أي حزم zip في المستودع؟ ──"
             find . -maxdepth 2 -name '*.zip' -not -path './.git/*' -printf '%p  %s بايت\n' 2>/dev/null || echo "   لا شيء"
