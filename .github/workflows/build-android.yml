@@ -1,4 +1,4 @@
-name: Build Android APK v1.1.0
+name: Build Android APK v1.2.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-07-L"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-L"
+          grep -q 'BuildStamp = "2026-12-08-M"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-M"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -151,6 +151,16 @@ jobs:
             || MISSING="$MISSING director-not-attached"
           [ -f "$ROOT/Assets/Scripts/Core/GuaranteedGround.cs" ] || MISSING="$MISSING GuaranteedGround.cs"
           [ -f "$ROOT/Assets/Shaders/IronFrontSolid.shader" ] || MISSING="$MISSING IronFrontSolid.shader"
+          # Build M: PlayerCamera must never drive the camera directly
+          grep -q 'AllowDirectDrive = false' "$ROOT/Assets/Scripts/Player/PlayerCamera.cs" \
+            || MISSING="$MISSING player-camera-direct-drive"
+          # Build M: the director must own an Overview mode
+          grep -q 'ViewMode.Overview' "$ROOT/Assets/Scripts/Core/CameraDirector.cs" \
+            || MISSING="$MISSING camera-overview-mode"
+          # Build M: the dead BootstrapCameraFollow must not come back
+          if [ -f "$ROOT/Assets/Scripts/Core/BootstrapCameraFollow.cs" ]; then
+            MISSING="$MISSING dead-bootstrap-camera"
+          fi
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -404,8 +414,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.1.0'
-          androidVersionCode: '13'
+          version: '1.2.0'
+          androidVersionCode: '14'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
