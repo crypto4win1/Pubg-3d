@@ -1,4 +1,4 @@
-name: Build Android APK v1.2.0
+name: Build Android APK v1.3.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-M"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-M"
+          grep -q 'BuildStamp = "2026-12-08-N"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-N"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -161,6 +161,16 @@ jobs:
           if [ -f "$ROOT/Assets/Scripts/Core/BootstrapCameraFollow.cs" ]; then
             MISSING="$MISSING dead-bootstrap-camera"
           fi
+          # Build N: NightVision must never own the camera clear colour, and must
+          # never be added automatically during player creation.
+          if grep -q 'backgroundColor' "$ROOT/Assets/Scripts/DayNight/NightVision.cs"; then
+            MISSING="$MISSING nightvision-owns-sky"
+          fi
+          if grep -q 'AddComponent<DayNight.NightVision>' "$ROOT/Assets/Scripts/BattleRoyale/CharacterAssembler.cs"; then
+            MISSING="$MISSING nightvision-auto-added"
+          fi
+          grep -q 'sortingOrder = 900' "$ROOT/Assets/Scripts/Core/BootProbe.cs" \
+            || MISSING="$MISSING bootprobe-own-canvas"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -414,8 +424,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.2.0'
-          androidVersionCode: '14'
+          version: '1.3.0'
+          androidVersionCode: '15'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
