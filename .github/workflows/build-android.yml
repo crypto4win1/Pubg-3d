@@ -1,4 +1,4 @@
-name: Build Android APK v1.5.0
+name: Build Android APK v1.6.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-P"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-P"
+          grep -q 'BuildStamp = "2026-12-08-Q"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-Q"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -191,6 +191,9 @@ jobs:
             | grep -q 'mode = ViewMode.Look' || MISSING="$MISSING no-third-person-handover"
           strip "$ROOT/Assets/Scripts/Core/MapBuilder.cs" \
             | grep -q 'BuildCitySpaced' || MISSING="$MISSING city-not-spread"
+          # Build Q: a throwing coroutine must be visible, not silent.
+          strip "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" \
+            | grep -q 'SpawnError' || MISSING="$MISSING spawnfailure-invisible"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -444,8 +447,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.5.0'
-          androidVersionCode: '17'
+          version: '1.6.0'
+          androidVersionCode: '18'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
