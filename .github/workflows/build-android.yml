@@ -1,4 +1,4 @@
-name: Build Android APK v1.4.0
+name: Build Android APK v1.5.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-O"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-O"
+          grep -q 'BuildStamp = "2026-12-08-P"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-P"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -184,6 +184,13 @@ jobs:
             | grep -q 'Init(isMenu: false)' || MISSING="$MISSING game-init-missing"
           strip "$ROOT/Assets/Scripts/Core/MainMenuBootstrap.cs" \
             | grep -q 'menuMode = true' && MISSING="$MISSING menu-mode-set-after-awake"
+          # Build P: third-person must be reachable, and the world must be built
+          # in slices. Both were written and compiled in builds G-O and never
+          # ran once - the same class of failure as build O's PLAY button.
+          strip "$ROOT/Assets/Scripts/Core/CameraDirector.cs" \
+            | grep -q 'mode = ViewMode.Look' || MISSING="$MISSING no-third-person-handover"
+          strip "$ROOT/Assets/Scripts/Core/MapBuilder.cs" \
+            | grep -q 'BuildCitySpaced' || MISSING="$MISSING city-not-spread"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -437,8 +444,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.4.0'
-          androidVersionCode: '16'
+          version: '1.5.0'
+          androidVersionCode: '17'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
