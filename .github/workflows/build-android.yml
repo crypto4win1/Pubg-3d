@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK v1.1.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -74,10 +74,16 @@ jobs:
           set -uo pipefail
           shopt -s nullglob
           ZIP_NAMES=("iron-pubg-3d.zip" "IRON_FRONT_3D_complete.zip" "IRONFRONT*.zip")
+          # قد يحتوي الجذر على حزمة قديمة وأخرى حديثة معًا (الرفع فوق الرفع لا
+          # يعني بالضرورة استبدالًا على GitHub). نختار الأحدث زمنيًا لا أول اسم.
           FOUND=""
+          BEST_MT=0
           for z in "${ZIP_NAMES[@]}"; do
-            if [ -f "$z" ]; then FOUND="$z"; break; fi
+            [ -f "$z" ] || continue
+            MT=$(stat -c %Y "$z")
+            if [ "$MT" -gt "$BEST_MT" ]; then BEST_MT="$MT"; FOUND="$z"; fi
           done
+          if [ -n "$FOUND" ]; then echo "أحدث حزمة: $FOUND ($(date -u -d @"$BEST_MT" '+%Y-%m-%d %H:%M'))"; fi
           if [ -z "$FOUND" ]; then
             echo "لا توجد حزمة في الجذر — نكمل بالمشروع الموجود في المستودع."
             exit 0
@@ -105,6 +111,8 @@ jobs:
           echo "فكّ الحزمة إلى: $ROOT"
           echo "Unity داخل الحزمة: $(grep -E '^m_EditorVersion:' "$ROOT/ProjectSettings/ProjectVersion.txt")"
           echo "test-framework في الحزمة: $(grep -c 'test-framework' "$ROOT/Packages/manifest.json" || true)"
+          echo "بصمة الحزمة: $(grep -o 'BuildStamp = "[^"]*"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" || true)"
+          echo "كل الحزم في الجذر: $(ls -1 *.zip 2>/dev/null | tr '\n' ' ')"
 
           # ── محتوى الحزمة يجب أن يطابق ما يتوقعه الـ workflow ──────────────
           # بدون هذا الفحص تُفكّ حزمة قديمة بهدوء ويعيد البناء إنتاج خطأ
@@ -128,9 +136,11 @@ jobs:
           fi
           # الكاميرا الحاكمة يجب أن تكون موجودة ومربوطة
           [ -f "$ROOT/Assets/Scripts/Core/CameraDirector.cs" ] || MISSING="$MISSING CameraDirector.cs"
-          grep -q 'CameraDirector' "$ROOT/Assets/Scripts/Core/CameraRig.cs" || MISSING="$MISSING director-not-attached"
           [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ] || MISSING="$MISSING WorldProbe.cs"
           [ -f "$ROOT/Assets/Scripts/Core/GameCamera.cs" ] || MISSING="$MISSING GameCamera.cs"
+          # الحاكم لم يعد يُربط من CameraRig — GameCamera (المالك الوحيد) يُضيفه
+          grep -q 'AddComponent<CameraDirector>' "$ROOT/Assets/Scripts/Core/GameCamera.cs" \
+            || MISSING="$MISSING director-not-attached"
           [ -f "$ROOT/Assets/Scripts/Core/GuaranteedGround.cs" ] || MISSING="$MISSING GuaranteedGround.cs"
           [ -f "$ROOT/Assets/Shaders/IronFrontSolid.shader" ] || MISSING="$MISSING IronFrontSolid.shader"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
@@ -167,9 +177,14 @@ jobs:
           fi
 
           if [ -n "$MISSING" ]; then
-            echo "::error::الحزمة في المستودع قديمة — تنقصها إصلاحات:$MISSING"
-            echo "::error::ارفع iron-pubg-3d.zip الجديدة (327,183 بايت) واستبدل القديمة."
-            echo "::error::أو احذف الحزمة القديمة من المستودع ثم ارفع الجديدة."
+            echo "::error::الحزمة المختارة ($FOUND) قديمة — تنقصها إصلاحات:$MISSING"
+            echo "=== كل ملفات zip في الجذر ==="
+            for z in *.zip; do
+              [ -f "$z" ] || continue
+              echo "  $z | $(stat -c%s "$z") بايت | $(date -u -d @"$(stat -c %Y "$z")" '+%Y-%m-%d %H:%M') | md5 $(md5sum "$z" | cut -c1-12)"
+              unzip -p "$z" '*/Assets/Scripts/Core/BootProbe.cs' 2>/dev/null | grep -o 'BuildStamp = "[^"]*"' | sed 's/^/      بصمة: /'
+            done
+            echo "::error::ارفع أحدث iron-pubg-3d.zip (371,781 بايت / 420 ملف / 2026-12-07 20:2x) ثم أعد التشغيل."
             exit 1
           fi
           echo "✓ الحزمة تحتوي كل الإصلاحات المطلوبة."
@@ -382,7 +397,7 @@ jobs:
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
           version: '1.1.0'
-          androidVersionCode: '11'
+          androidVersionCode: '13'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
