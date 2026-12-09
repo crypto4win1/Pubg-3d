@@ -1,4 +1,4 @@
-name: Build Android APK v2.0.0
+name: Build Android APK v2.1.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-U"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-U"
+          grep -q 'BuildStamp = "2026-12-08-V"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-V"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -233,6 +233,17 @@ jobs:
           if [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ]; then
             MISSING="$MISSING worldprobe-pylons-back"
           fi
+          # Build V: every visible floor must be standable. The 3 km fallback
+          # plane had no collider, and the city patches had theirs destroyed -
+          # the player could see the ground and fall straight through it.
+          has_code "$ROOT/Assets/Scripts/Core/GuaranteedGround.cs" 'MeshCollider' \
+            || MISSING="$MISSING fallback-floor-not-solid"
+          if sed -e 's://.*::' "$ROOT/Assets/Scripts/Core/MapBuilder.cs" \
+               | grep -q 'Destroy(patch.GetComponent<Collider>'; then
+            MISSING="$MISSING city-floor-not-solid"
+          fi
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'SnapToTarget' \
+            || MISSING="$MISSING camera-no-snap"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -485,8 +496,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.0.0'
-          androidVersionCode: '22'
+          version: '2.1.0'
+          androidVersionCode: '23'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
