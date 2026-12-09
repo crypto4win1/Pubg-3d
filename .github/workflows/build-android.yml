@@ -1,4 +1,4 @@
-name: Build Android APK v1.7.0
+name: Build Android APK v1.8.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-R"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-R"
+          grep -q 'BuildStamp = "2026-12-08-S"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-S"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -210,6 +210,12 @@ jobs:
           has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'WatchdogSpawn' || MISSING="$MISSING no-spawn-watchdog"
           has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'MatchStage = "' || MISSING="$MISSING no-stage-report"
           has_code "$ROOT/Assets/Scripts/Core/BootProbe.cs" 'MatchStage' || MISSING="$MISSING stage-not-printed"
+          # Build S: loot must wait for the map to publish its markers, and the
+          # first-person weapon model must not sit across the follow camera.
+          has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'ScatterLootWhenReady' \
+            || MISSING="$MISSING loot-not-waiting-for-map"
+          has_code "$ROOT/Assets/Scripts/Combat/WeaponSystem.cs" '_viewModel.SetActive(false)' \
+            || MISSING="$MISSING viewmodel-covers-screen"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -463,8 +469,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.7.0'
-          androidVersionCode: '19'
+          version: '1.8.0'
+          androidVersionCode: '20'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
