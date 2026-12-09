@@ -294,6 +294,15 @@ jobs:
           # The gameplay canvas must be switched off when the match ends.
           has_code "$ROOT/Assets/Scripts/UI/UIRoot.cs" 'OnMatchEndHideGameplay' \
             || MISSING="$MISSING hud-survives-results"
+          # Build Y: limb boxes must hang from empty pivots. Parenting a
+          # visible box to another visible box multiplies their scales, which
+          # shrank the head to 6 cm and the legs to 20 cm and left the whole
+          # soldier 0.47 m tall on device.
+          has_code "$ROOT/Assets/Scripts/Weapons/CharacterFactory.cs" 'static GameObject Pivot' \
+            || MISSING="$MISSING no-limb-pivots"
+          if has_code "$ROOT/Assets/Scripts/Weapons/CharacterFactory.cs" 'Part(torso.transform, "Vest"'; then
+            MISSING="$MISSING limbs-parented-to-limbs"
+          fi
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
