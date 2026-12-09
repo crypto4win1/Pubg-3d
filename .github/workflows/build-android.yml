@@ -1,4 +1,4 @@
-name: Build Android APK v2.2.0
+name: Build Android APK v2.3.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-W"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-W"
+          grep -q 'BuildStamp = "2026-12-08-X"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-X"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -250,8 +250,14 @@ jobs:
           # downward angle and the whole body.
           has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'LookDistance = 5f' \
             || MISSING="$MISSING camera-framing-old"
-          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'LookHeight = 1.6f' \
-            || MISSING="$MISSING camera-height-old"
+          # Build X: the ground clamp must raycast under the CAMERA. Casting
+          # under the pivot hit the player's own capsule (top at +1.8) and
+          # pinned the camera at head + 2.5 m - the W screenshots measure
+          # exactly that (player y=0.6, camera y=4.9).
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'Raycast(want + Vector3.up * 60f' \
+            || MISSING="$MISSING clamp-under-player"
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'LookHeight = 0.45f' \
+            || MISSING="$MISSING camera-height-flat"
           # Build W: 7 x 6 blocks at a 54 m pitch instead of 5 x 4 at 72 m.
           # One flat grey was 51.7 % of the V frame; the grid must be dense.
           has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'BlocksX = 7' \
@@ -512,8 +518,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.2.0'
-          androidVersionCode: '24'
+          version: '2.3.0'
+          androidVersionCode: '25'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
