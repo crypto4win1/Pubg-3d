@@ -1,4 +1,4 @@
-name: Build Android APK v2.1.0
+name: Build Android APK v2.2.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-V"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-V"
+          grep -q 'BuildStamp = "2026-12-08-W"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-W"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -244,6 +244,22 @@ jobs:
           fi
           has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'SnapToTarget' \
             || MISSING="$MISSING camera-no-snap"
+          # Build W: the camera arm was 6 m with a 2.6 m rise, which framed the
+          # player from above the shoulders down to the chest - build V's crop
+          # showed head and shoulders only. 5 m / 1.6 m gives a 17.7-degree
+          # downward angle and the whole body.
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'LookDistance = 5f' \
+            || MISSING="$MISSING camera-framing-old"
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'LookHeight = 1.6f' \
+            || MISSING="$MISSING camera-height-old"
+          # Build W: 7 x 6 blocks at a 54 m pitch instead of 5 x 4 at 72 m.
+          # One flat grey was 51.7 % of the V frame; the grid must be dense.
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'BlocksX = 7' \
+            || MISSING="$MISSING city-grid-sparse"
+          # The dense grid put a wall 7 m from the spawn point; buildings
+          # inside 34 m are slid outward so the player never lands in a doorway.
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'fromSpawn < 34f' \
+            || MISSING="$MISSING spawn-clearance-missing"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -496,8 +512,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.1.0'
-          androidVersionCode: '23'
+          version: '2.2.0'
+          androidVersionCode: '24'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
