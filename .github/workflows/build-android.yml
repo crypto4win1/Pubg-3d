@@ -180,10 +180,16 @@ jobs:
           # exited before sed finished writing: sed was killed, pipefail surfaced 141,
           # and the gate then reported a missing entry in a correct file. That was the
           # real cause of the 'city-not-spread' failures in builds P, Q and R.
+          # Build X: -F must be used. Without it grep treats the pattern as a
+          # basic regular expression, where "*" means "repeat the previous
+          # character" - so 'Raycast(want + Vector3.up * 60f' never matched
+          # its own source line and runs #157-#160 all failed here with
+          # "clamp-under-player" while the code in the zip was correct.
+          # Every pattern here is a literal code fragment, never a regex.
           has_code() {
             local tmp="${TMPDIR:-/tmp}/.guard.$$.tmp"
             sed -e 's://.*::' "$1" > "$tmp" 2>/dev/null
-            grep -q -- "$2" "$tmp"
+            grep -qF -- "$2" "$tmp"
             local rc=$?
             rm -f "$tmp"
             return $rc
