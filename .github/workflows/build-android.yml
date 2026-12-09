@@ -1,4 +1,4 @@
-name: Build Android APK v1.8.0
+name: Build Android APK v1.9.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-S"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-S"
+          grep -q 'BuildStamp = "2026-12-08-T"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-T"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -216,6 +216,18 @@ jobs:
             || MISSING="$MISSING loot-not-waiting-for-map"
           has_code "$ROOT/Assets/Scripts/Combat/WeaponSystem.cs" '_viewModel.SetActive(false)' \
             || MISSING="$MISSING viewmodel-covers-screen"
+          # Build T: a character must never be moved by a Rigidbody and a
+          # CharacterController at the same time (that made build S's player
+          # fall 49 km), gravity must reset on contact, and falling out of the
+          # world must be recoverable.
+          if sed -e 's://.*::' "$ROOT/Assets/Scripts/BattleRoyale/CharacterAssembler.cs" \
+               | grep -q 'AddComponent<Rigidbody>'; then
+            MISSING="$MISSING rigidbody-with-charactercontroller"
+          fi
+          has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" '_verticalVelocity = -2f' \
+            || MISSING="$MISSING gravity-never-resets"
+          has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" 'Fell out of the world' \
+            || MISSING="$MISSING no-fall-recovery"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -469,8 +481,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.8.0'
-          androidVersionCode: '20'
+          version: '1.9.0'
+          androidVersionCode: '21'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
