@@ -1,4 +1,4 @@
-name: Build Android APK v1.9.0
+name: Build Android APK v2.0.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,14 +137,13 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-T"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-T"
+          grep -q 'BuildStamp = "2026-12-08-U"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-U"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
           # الكاميرا الحاكمة يجب أن تكون موجودة ومربوطة
           [ -f "$ROOT/Assets/Scripts/Core/CameraDirector.cs" ] || MISSING="$MISSING CameraDirector.cs"
-          [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ] || MISSING="$MISSING WorldProbe.cs"
           [ -f "$ROOT/Assets/Scripts/Core/GameCamera.cs" ] || MISSING="$MISSING GameCamera.cs"
           # الحاكم لم يعد يُربط من CameraRig — GameCamera (المالك الوحيد) يُضيفه
           grep -q 'AddComponent<CameraDirector>' "$ROOT/Assets/Scripts/Core/GameCamera.cs" \
@@ -228,6 +227,12 @@ jobs:
             || MISSING="$MISSING gravity-never-resets"
           has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" 'Fell out of the world' \
             || MISSING="$MISSING no-fall-recovery"
+          # Build U: the WorldProbe pylons stood inside the player spawn and
+          # turned the camera's view flat yellow. They answered their question
+          # in build O; they must not come back.
+          if [ -f "$ROOT/Assets/Scripts/Core/WorldProbe.cs" ]; then
+            MISSING="$MISSING worldprobe-pylons-back"
+          fi
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -238,7 +243,6 @@ jobs:
             grep -q 'UIFactory.HiddenPanel' "$ROOT/Assets/Scripts/UI/$win.cs" \
               || MISSING="$MISSING $win-not-hidden"
           done
-          grep -q 'WorldProbe' "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" || MISSING="$MISSING worldprobe-not-spawned"
           # الشيدر يجب أن يكون في Always-Included وإلا حُذف من البناء
           SHADER_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontVertexLit.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SHADER_GUID" ]; then
@@ -481,8 +485,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.9.0'
-          androidVersionCode: '21'
+          version: '2.0.0'
+          androidVersionCode: '22'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
