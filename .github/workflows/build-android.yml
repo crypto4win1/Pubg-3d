@@ -1,4 +1,4 @@
-name: Build Android APK v1.6.0
+name: Build Android APK v1.7.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-Q"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-Q"
+          grep -q 'BuildStamp = "2026-12-08-R"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-R"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -174,26 +174,42 @@ jobs:
           # Build O: the menu-mode bug. UIRoot.Awake must never build UI by
           # itself (AddComponent runs Awake before the caller's next line, so a
           # default there always wins), and both scenes must pass the mode in.
-          strip() { sed -e 's://.*::' "$1"; }   # code only, never comments
-          strip "$ROOT/Assets/Scripts/UI/UIRoot.cs" \
-            | awk '/void Awake/,/^        }$/' | grep -q 'Init(' \
-            && MISSING="$MISSING uiroot-awake-guesses-mode"
-          strip "$ROOT/Assets/Scripts/Core/MainMenuBootstrap.cs" \
-            | grep -q 'Init(isMenu: true)'  || MISSING="$MISSING mainmenu-init-missing"
-          strip "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" \
-            | grep -q 'Init(isMenu: false)' || MISSING="$MISSING game-init-missing"
-          strip "$ROOT/Assets/Scripts/Core/MainMenuBootstrap.cs" \
-            | grep -q 'menuMode = true' && MISSING="$MISSING menu-mode-set-after-awake"
+          # has_code FILE PATTERN -> true when PATTERN appears in code, not in a comment.
+          #
+          # This must NOT pipe into grep -q. Under 'set -o pipefail' such a pipeline
+          # failed ~30% of the time (rc=141 = SIGPIPE) when grep found its match and
+          # exited before sed finished writing: sed was killed, pipefail surfaced 141,
+          # and the gate then reported a missing entry in a correct file. That was the
+          # real cause of the 'city-not-spread' failures in builds P, Q and R.
+          has_code() {
+            local tmp="${TMPDIR:-/tmp}/.guard.$$.tmp"
+            sed -e 's://.*::' "$1" > "$tmp" 2>/dev/null
+            grep -q -- "$2" "$tmp"
+            local rc=$?
+            rm -f "$tmp"
+            return $rc
+          }
+          if sed -e 's://.*::' "$ROOT/Assets/Scripts/UI/UIRoot.cs" \
+               | awk '/void Awake/,/^        }$/' | grep -q 'Init('; then
+            MISSING="$MISSING uiroot-awake-guesses-mode"
+          fi
+          has_code "$ROOT/Assets/Scripts/Core/MainMenuBootstrap.cs" 'Init(isMenu: true)' || MISSING="$MISSING mainmenu-init-missing"
+          has_code "$ROOT/Assets/Scripts/Core/GameSceneBootstrap.cs" 'Init(isMenu: false)' || MISSING="$MISSING game-init-missing"
+          if has_code "$ROOT/Assets/Scripts/Core/MainMenuBootstrap.cs" 'menuMode = true'; then
+            MISSING="$MISSING menu-mode-set-after-awake"
+          fi
           # Build P: third-person must be reachable, and the world must be built
           # in slices. Both were written and compiled in builds G-O and never
           # ran once - the same class of failure as build O's PLAY button.
-          strip "$ROOT/Assets/Scripts/Core/CameraDirector.cs" \
-            | grep -q 'mode = ViewMode.Look' || MISSING="$MISSING no-third-person-handover"
-          strip "$ROOT/Assets/Scripts/Core/MapBuilder.cs" \
-            | grep -q 'BuildCitySpaced' || MISSING="$MISSING city-not-spread"
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'mode = ViewMode.Look' || MISSING="$MISSING no-third-person-handover"
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'BuildCitySpaced' || MISSING="$MISSING city-not-spread"
           # Build Q: a throwing coroutine must be visible, not silent.
-          strip "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" \
-            | grep -q 'SpawnError' || MISSING="$MISSING spawnfailure-invisible"
+          has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'SpawnError' || MISSING="$MISSING spawnfailure-invisible"
+          # Build R: a dead spawn coroutine must be recoverable, not terminal,
+          # and the stage it died in must be readable from a screenshot.
+          has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'WatchdogSpawn' || MISSING="$MISSING no-spawn-watchdog"
+          has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'MatchStage = "' || MISSING="$MISSING no-stage-report"
+          has_code "$ROOT/Assets/Scripts/Core/BootProbe.cs" 'MatchStage' || MISSING="$MISSING stage-not-printed"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -447,8 +463,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '1.6.0'
-          androidVersionCode: '18'
+          version: '1.7.0'
+          androidVersionCode: '19'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
