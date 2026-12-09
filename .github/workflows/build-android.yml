@@ -1,4 +1,4 @@
-name: Build Android APK v2.3.0
+name: Build Android APK v2.4.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-X"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-X"
+          grep -q 'BuildStamp = "2026-12-08-Y"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-Y"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -272,6 +272,28 @@ jobs:
           # inside 34 m are slid outward so the player never lands in a doorway.
           has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'fromSpawn < 34f' \
             || MISSING="$MISSING spawn-clearance-missing"
+          # Build Y: over-the-shoulder framing and a distance leash.
+          #
+          # The reticle is drawn at screen centre and the camera looked at the
+          # player's chest, so the pink dot sat on the character's own torso -
+          # build X's screenshots read as "a pink square standing in the
+          # street". A 0.55 m shoulder offset moves the body off centre.
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'ShoulderOffset' \
+            || MISSING="$MISSING no-shoulder-offset"
+          # Running away from a first-order lerp stretched the rig to 8.6 m
+          # (camDist printed on device) and shrank the character to 11 % of
+          # the screen; standing still measured 5.6 m. The leash caps it.
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" 'maxReach' \
+            || MISSING="$MISSING camera-no-leash"
+          # Results screen must not print a hard-coded / 50.
+          if has_code "$ROOT/Assets/Scripts/UI/ResultsUI.cs" 'PLACEMENT  #" + e.Placement + " / 50'; then
+            MISSING="$MISSING results-hardcoded-total"
+          fi
+          has_code "$ROOT/Assets/Scripts/UI/ResultsUI.cs" 'e.Total' \
+            || MISSING="$MISSING results-total-missing"
+          # The gameplay canvas must be switched off when the match ends.
+          has_code "$ROOT/Assets/Scripts/UI/UIRoot.cs" 'OnMatchEndHideGameplay' \
+            || MISSING="$MISSING hud-survives-results"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -524,8 +546,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.3.0'
-          androidVersionCode: '25'
+          version: '2.4.0'
+          androidVersionCode: '26'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
