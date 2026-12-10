@@ -1,4 +1,4 @@
-name: Build Android APK v2.4.0
+name: Build Android APK v2.5.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-08-Y"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-Y"
+          grep -q 'BuildStamp = "2026-12-10-Z"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-Z"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -303,6 +303,19 @@ jobs:
           if has_code "$ROOT/Assets/Scripts/Weapons/CharacterFactory.cs" 'Part(torso.transform, "Vest"'; then
             MISSING="$MISSING limbs-parented-to-limbs"
           fi
+          # Build Z: the gameplay layer must be hidden child-by-child, never
+          # by disabling HUD_Canvas - ResultsUI builds its panel under that
+          # same canvas, so switching the canvas off took the results screen
+          # (and, after returning to the menu, every button) with it.
+          has_code "$ROOT/Assets/Scripts/UI/UIRoot.cs" 'OnMatchEndHideGameplay' \
+            || MISSING="$MISSING hud-survives-results"
+          if has_code "$ROOT/Assets/Scripts/UI/UIRoot.cs" 'Canvas.enabled = false'; then
+            MISSING="$MISSING results-canvas-disabled"
+          fi
+          # A city screenshot with no vegetation in it means the scatter
+          # budget is too small to see.
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'treeCount = 420' \
+            || MISSING="$MISSING no-vegetation"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -555,8 +568,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.4.0'
-          androidVersionCode: '26'
+          version: '2.5.0'
+          androidVersionCode: '27'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
