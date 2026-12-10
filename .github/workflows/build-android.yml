@@ -1,4 +1,4 @@
-name: Build Android APK v2.5.0
+name: Build Android APK v2.6.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-10-Z"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-Z"
+          grep -q 'BuildStamp = "2026-12-10-ZA"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-ZA"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -316,6 +316,21 @@ jobs:
           # budget is too small to see.
           has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'treeCount = 420' \
             || MISSING="$MISSING no-vegetation"
+          # Build ZA: MatchRoutine must call the spawn coroutine exactly once.
+          # It was called twice, which built two players and 98 bots per
+          # match against a 50-fighter cap ("Alive: 100" on device).
+          COUNT=$(grep -c 'StartCoroutine(SpawnFightersStaggered())' \
+                    "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" || true)
+          if [ "$COUNT" != "1" ]; then
+            MISSING="$MISSING spawn-called-$COUNT-times"
+          fi
+          # Fighters must never be grounded on a roof: the navmesh builder
+          # bakes the house roofs as walkable and SamplePosition returned
+          # y = 4.5, putting the player on top of the buildings.
+          has_code "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 'hit.position.y < 1.5f' \
+            || MISSING="$MISSING grounded-on-roof"
+          has_code "$ROOT/Assets/Scripts/AI/BotController.cs" 'nav.position.y < 1.5f' \
+            || MISSING="$MISSING bot-stranded-on-roof"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -568,8 +583,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.5.0'
-          androidVersionCode: '27'
+          version: '2.6.0'
+          androidVersionCode: '28'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
