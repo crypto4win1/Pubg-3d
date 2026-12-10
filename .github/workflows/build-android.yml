@@ -1,4 +1,4 @@
-name: Build Android APK v2.6.0
+name: Build Android APK v2.7.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-10-ZA"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-ZA"
+          grep -q 'BuildStamp = "2026-12-10-ZC"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-ZC"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -331,6 +331,20 @@ jobs:
             || MISSING="$MISSING grounded-on-roof"
           has_code "$ROOT/Assets/Scripts/AI/BotController.cs" 'nav.position.y < 1.5f' \
             || MISSING="$MISSING bot-stranded-on-roof"
+          # Build ZC: the polish layer. Every one of these is a visible
+          # behaviour change on device, so each gets a gate.
+          [ -f "$ROOT/Assets/Scripts/UI/DamageDirectionUI.cs" ] \
+            || MISSING="$MISSING no-damage-direction"
+          has_code "$ROOT/Assets/Scripts/UI/UIRoot.cs" 'DamageDirectionUI' \
+            || MISSING="$MISSING damage-direction-not-mounted"
+          has_code "$ROOT/Assets/Scripts/Player/PlayerHealth.cs" 'SpawnCorpse' \
+            || MISSING="$MISSING bodies-vanish"
+          has_code "$ROOT/Assets/Scripts/Player/PlayerHealth.cs" 'BleedPerSecond' \
+            || MISSING="$MISSING no-bleeding"
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'RoadMarkings' \
+            || MISSING="$MISSING no-road-markings"
+          has_code "$ROOT/Assets/Scripts/UI/HUD.cs" 'IsBleeding' \
+            || MISSING="$MISSING hud-hides-bleeding"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -583,8 +597,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.6.0'
-          androidVersionCode: '28'
+          version: '2.7.0'
+          androidVersionCode: '29'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
