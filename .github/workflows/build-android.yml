@@ -1,4 +1,4 @@
-name: Build Android APK v2.7.0
+name: Build Android APK v2.8.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -137,8 +137,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-10-ZC"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-ZC"
+          grep -q 'BuildStamp = "2026-12-11-ZD"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-ZD"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -345,6 +345,25 @@ jobs:
             || MISSING="$MISSING no-road-markings"
           has_code "$ROOT/Assets/Scripts/UI/HUD.cs" 'IsBleeding' \
             || MISSING="$MISSING hud-hides-bleeding"
+          # Build ZD: movement reliability. Each of these is a bug that was
+          # visible on device, so each is pinned.
+          has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" 'Vector3 _smoothWish' \
+            || MISSING="$MISSING movement-not-smoothed"
+          has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" '_speed01' \
+            || MISSING="$MISSING instant-acceleration"
+          # Camera basis must come from the yaw, not from flattening a pitched
+          # forward vector - that made forward/right non-orthogonal and turned
+          # the character while walking straight.
+          if has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" 'Vector3 forward = cam.forward'; then
+            MISSING="$MISSING pitched-camera-basis"
+          fi
+          has_code "$ROOT/Assets/Scripts/Player/PlayerController.cs" 'Quaternion.Euler(0f, camYaw, 0f)' \
+            || MISSING="$MISSING no-yaw-basis"
+          # Bots must break line of sight and heal themselves.
+          has_code "$ROOT/Assets/Scripts/AI/BotController.cs" 'Physics.Linecast' \
+            || MISSING="$MISSING bots-see-through-walls"
+          has_code "$ROOT/Assets/Scripts/AI/BotController.cs" '_health.Heal(' \
+            || MISSING="$MISSING bots-never-heal"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -597,8 +616,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.7.0'
-          androidVersionCode: '29'
+          version: '2.8.0'
+          androidVersionCode: '30'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
