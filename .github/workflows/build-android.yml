@@ -86,6 +86,20 @@ jobs:
           PARTS=(iron_pubg.zip.part*)
           if [ ${#PARTS[@]} -eq 0 ]; then
             echo "No split parts - a whole iron_pubg.zip must already exist."
+            # A stale archive is the quiet failure in this repo: the build
+            # goes green while shipping an older build than the log claims.
+            # Without the parts there is nothing to join, so the only useful
+            # thing left to do is refuse and say so.
+            if [ -f iron_pubg.zip ]; then
+              STAMP=$(unzip -p iron_pubg.zip '*/Assets/Scripts/Core/BootProbe.cs' 2>/dev/null \
+                      | grep -o 'BuildStamp = "[^"]*"' | head -1)
+              echo "iron_pubg.zip stamp: ${STAMP:-<unreadable>}"
+              if [ "$STAMP" != 'BuildStamp = "2026-12-13-ZF"' ]; then
+                echo "::error::iron_pubg.zip is not the ZF build (${STAMP:-<unreadable>}). Upload iron_pubg.zip.part00 and .part01 again - the stale archive will be replaced."
+                exit 1
+              fi
+              echo "Stale-archive check passed."
+            fi
             exit 0
           fi
           echo "Found ${#PARTS[@]} part(s):"
