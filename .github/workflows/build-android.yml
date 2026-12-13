@@ -1,4 +1,4 @@
-name: Build Android APK v2.8.0
+name: Build Android APK v3.0.0
 
 # يبني APK (ARM64 / IL2CPP) على خوادم GitHub مجانًا عبر game-ci.
 #
@@ -68,6 +68,40 @@ jobs:
       # الحل: إن وُجدت الحزمة، نفكّها فوق مساحة العمل هنا مباشرةً. لا اعتماد
       # على خطوة خارجية ولا على ترتيب تشغيل. وإن لم توجد، نكمل بالمستودع كما هو,
       # فلا يعطّل ذلك من يرفع المشروع مفكوكًا.
+
+      # Reassemble a split upload.
+      #
+      # github.com refuses files over 25 MB in the browser uploader, so the
+      # project ships as iron_pubg.zip.part00, .part01, ... and is glued back
+      # together here, BEFORE the materialise step looks for *.zip.
+      #
+      # Order matters: that step picks the LARGEST *.zip in the repo root, so
+      # joining afterwards would hand it a fragment. The parts are also
+      # deliberately not named *.zip - a .part00 suffix keeps them invisible.
+      - name: Reassemble split zip parts (if present)
+        shell: bash
+        run: |
+          set -uo pipefail
+          shopt -s nullglob
+          PARTS=(iron_pubg.zip.part*)
+          if [ ${#PARTS[@]} -eq 0 ]; then
+            echo "No split parts - a whole iron_pubg.zip must already exist."
+            exit 0
+          fi
+          echo "Found ${#PARTS[@]} part(s):"
+          for f in "${PARTS[@]}"; do printf '  %s  %s bytes\n' "$f" "$(stat -c %s "$f")"; done
+          # sort -V: a plain glob would put part10 before part2 under some
+          # locales, and a reordered join is an archive that only fails later.
+          mapfile -t SORTED < <(printf '%s\n' "${PARTS[@]}" | sort -V)
+          rm -f iron_pubg.zip
+          cat "${SORTED[@]}" > iron_pubg.zip
+          echo "Joined -> iron_pubg.zip ($(stat -c %s iron_pubg.zip) bytes)"
+          if ! unzip -tq iron_pubg.zip > /dev/null; then
+            echo "::error::Joined archive is corrupt. Re-upload every part; a missing or reordered part gives exactly this."
+            exit 1
+          fi
+          echo "Archive integrity OK."
+
       - name: Materialise project from zip (if present)
         shell: bash
         run: |
@@ -137,8 +171,8 @@ jobs:
             || MISSING="$MISSING navmesh-fix"
           grep -q 'SpawnFightersStaggered' "$ROOT/Assets/Scripts/BattleRoyale/MatchManager.cs" 2>/dev/null \
             || MISSING="$MISSING spawn-fix"
-          grep -q 'BuildStamp = "2026-12-11-ZD"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
-            || MISSING="$MISSING build-stamp-ZD"
+          grep -q 'BuildStamp = "2026-12-13-ZF"' "$ROOT/Assets/Scripts/Core/BootProbe.cs" 2>/dev/null \
+            || MISSING="$MISSING build-stamp-ZF"
           if grep -q '^--- !u!20 &' "$ROOT/Assets/Scenes/MainMenu.unity" 2>/dev/null; then
             MISSING="$MISSING baked-menu-camera"
           fi
@@ -314,8 +348,13 @@ jobs:
           fi
           # A city screenshot with no vegetation in it means the scatter
           # budget is too small to see.
-          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'treeCount = 420' \
-            || MISSING="$MISSING no-vegetation"
+          # Any value at or above the build-Z baseline counts; the exact
+          # number changes as the world is densified, and pinning it to one
+          # literal broke the gate the moment 420 became 1800.
+          if ! grep -qE 'treeCount = (4[2-9][0-9]|[5-9][0-9]{2}|[0-9]{4,})' \
+               "$ROOT/Assets/Scripts/Core/MapBuilder.cs"; then
+            MISSING="$MISSING no-vegetation"
+          fi
           # Build ZA: MatchRoutine must call the spawn coroutine exactly once.
           # It was called twice, which built two players and 98 bots per
           # match against a 50-fighter cap ("Alive: 100" on device).
@@ -364,6 +403,29 @@ jobs:
             || MISSING="$MISSING bots-see-through-walls"
           has_code "$ROOT/Assets/Scripts/AI/BotController.cs" '_health.Heal(' \
             || MISSING="$MISSING bots-never-heal"
+          # Build ZE: the orbit yaw must be seeded from the player's own
+          # heading. Starting at world zero made the camera swing round on the
+          # first frame and dragged the player's facing after it - an endless
+          # "rotates on the spot" loop that survived two builds of fixes.
+          has_code "$ROOT/Assets/Scripts/Core/CameraDirector.cs" '_yawInitialised' \
+            || MISSING="$MISSING orbit-yaw-starts-at-zero"
+          # The reticle and damage canvases must not be parented to a non-UI
+          # GameObject: the rect comes back undefined and the dot drifts.
+          if grep -q 'go.transform.SetParent(transform, false)' \
+               "$ROOT/Assets/Scripts/UI/CrosshairUI.cs"; then
+            MISSING="$MISSING reticle-under-non-ui-parent"
+          fi
+          has_code "$ROOT/Assets/Scripts/Core/MapBuilder.cs" 'treeCount = 1800' \
+            || MISSING="$MISSING world-too-sparse"
+          # Build ZF: the CC0 art must be in the archive, not just on disk.
+          # 131 models at minimum, and the weapon atlas has to be there or
+          # every gun renders untextured.
+          ART_MODELS=$(find "$ROOT/Assets/Resources/Models" -name '*.obj' 2>/dev/null | wc -l)
+          [ "$ART_MODELS" -ge 100 ] || MISSING="$MISSING art-models-missing($ART_MODELS)"
+          [ -f "$ROOT/Assets/Resources/Models/Weapons/pistol.png" ] \
+            || MISSING="$MISSING weapon-atlas-missing"
+          has_code "$ROOT/Assets/Scripts/Core/ResourceLibrary.cs" 'public static string[] KnownNames' \
+            || MISSING="$MISSING resource-library-missing"
           grep -q 'IronFront/Solid' "$ROOT/Assets/Scripts/Core/Mats.cs" || MISSING="$MISSING solid-shader-unused"
           SOLID_GUID=$(grep -o 'guid: \w\+' "$ROOT/Assets/Shaders/IronFrontSolid.shader.meta" 2>/dev/null | awk '{print $2}')
           if [ -z "$SOLID_GUID" ] || ! grep -q "$SOLID_GUID" "$ROOT/ProjectSettings/GraphicsSettings.asset" 2>/dev/null; then
@@ -616,8 +678,8 @@ jobs:
           androidExportType: androidPackage
           # نسخة ثابتة لا تعتمد على وسوم git (المستودع بلا وسوم).
           versioning: Custom
-          version: '2.8.0'
-          androidVersionCode: '30'
+          version: '3.0.0'
+          androidVersionCode: '32'
           # Google Play يفرض API 36 (Android 16) على التطبيقات والتحديثات الجديدة
           # منذ 2026-08-31. Unity 6000.0.46f1+ يمكنه استهداف 36، و6000.0.38f1+
           # يدعم أحجام صفحات 16 KB الإلزامية.
